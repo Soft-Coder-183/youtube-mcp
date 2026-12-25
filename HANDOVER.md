@@ -4,7 +4,7 @@ A local MCP server that lets the owner's agents read YouTube. This document lets
 earlier conversations.
 
 - **Owner:** Eren; converses in Turkish, project language is English
-- **Repo:** local only, no remote
+- **Repo:** https://github.com/Soft-Coder-183/youtube-mcp (public)
 - **Status:** 0.1.0, unreleased (2026-12-25)
 
 ## Architecture
