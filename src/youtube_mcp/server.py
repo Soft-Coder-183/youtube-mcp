@@ -326,15 +326,42 @@ def get_playlist_transcripts(
     return "\n\n".join(blocks) + note
 
 
+def _comment_line(c: dict, indent: str = "") -> str:
+    facts = [f"{c['likes']:,} likes", c["when"], "channel owner" if c["owner"] else "", "pinned" if c["pinned"] else ""]
+    return f"{indent}- {c['author']} ({', '.join(filter(None, facts))}): {' '.join(c['text'].split())}"
+
+
 @tool
-def get_comments(video: VideoArg, limit: Annotated[int, Field(ge=1, le=100)] = 20) -> str:
-    """Read the top comments of a video, to learn how viewers reacted. Replies are not included."""
+def get_comments(
+    video: VideoArg,
+    limit: Annotated[int, Field(description="How many comments, not counting replies", ge=1, le=100)] = 20,
+    sort: Annotated[
+        youtube.CommentSort,
+        Field(description="top: YouTube's own ranking. newest: latest first. likes: most liked of the first 50, or of `limit` if higher"),
+    ] = "top",
+    replies: Annotated[int, Field(description="How many replies to include per comment", ge=0, le=20)] = 0,
+    owner_only: Annotated[
+        bool, Field(description="Only what the channel owner wrote, with the comments they answered. About 50 requests to YouTube, so use it sparingly")
+    ] = False,
+) -> str:
+    """Read the comments of a video, to learn how viewers reacted or what the channel owner answered."""
     v = youtube.get_video(video)
     header = _header(v)
-    lines = [f"- {c['author']} ({c['likes']:,} likes): {' '.join(c['text'].split())}" for c in youtube.comments(v.id, limit)]
+    threads = youtube.comments(v.id, limit, sort, replies, owner_only)
+    lines = [line for t in threads for line in (_comment_line(t), *(_comment_line(r, "  ") for r in t["replies"]))]
+    scan, per_comment = youtube.COMMENT_SCAN, youtube.OWNER_REPLY_SCAN
+    if owner_only:
+        order = "newest" if sort == "newest" else "top"
+        header += (
+            f"\n\nComments by the channel owner, below the ones they answered. Searched: the first {scan} comments "
+            f"({order} first) and up to {per_comment} replies to each. There may be more further down."
+        )
+    elif sort == "likes":
+        header += f"\n\nThe most liked of the first {max(limit, scan)} comments."
     shown = _fit(lines, MAX_CHARS - len(header) - 100)
     more = f"\n\n{len(lines) - len(shown)} more comments did not fit." if len(lines) > len(shown) else ""
-    return f"{header}\n\n{chr(10).join(shown) or 'No comments, or they are turned off.'}{more}"
+    nothing = "None found." if owner_only else "No comments, or they are turned off."
+    return f"{header}\n\n{chr(10).join(shown) or nothing}{more}"
 
 
 @tool

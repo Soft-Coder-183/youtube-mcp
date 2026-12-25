@@ -226,3 +226,48 @@ def test_comment_limit_is_passed_as_yt_dlp_expects(monkeypatch):
     monkeypatch.setattr(youtube, "extract", lambda url, **k: seen.update(k) or {"comments": []})
     youtube.comments("a" * 11, 5)
     assert seen["extractor_args"]["youtube"]["max_comments"] == ["5", "5", "0", "0"]
+
+
+def raw_comment(id, likes=0, owner=False, **more):
+    root = id.split(".")[0]
+    return {"id": id, "parent": "root" if root == id else root, "author": f"@{id}", "text": id, "like_count": likes,
+            "author_is_uploader": owner, "_time_text": "1 day ago", **more}  # fmt: skip
+
+
+@pytest.fixture
+def raw_comments(monkeypatch):
+    seen = {}
+    found = [
+        raw_comment("a", 5), raw_comment("a.1"), raw_comment("a.2", owner=True), raw_comment("a.3", parent="a.2"),
+        raw_comment("b", 90), raw_comment("b.1"),
+        raw_comment("c", 7, owner=True, is_pinned=True),
+    ]  # fmt: skip
+    monkeypatch.setattr(youtube, "extract", lambda url, **k: seen.update(k["extractor_args"]["youtube"]) or {"comments": found})
+    return seen
+
+
+def test_replies_belong_to_their_comment(raw_comments):
+    a, b, c = youtube.comments("v" * 11, 5, replies=2)
+    assert [r["text"] for r in a["replies"]] == ["a.1", "a.2"] and [r["text"] for r in b["replies"]] == ["b.1"]
+    assert c["owner"] and c["pinned"] and c["when"] == "1 day ago" and not a["owner"]
+    assert raw_comments["max_comments"] == ["15", "5", "10", "2"]
+
+
+def test_owner_only_keeps_what_the_owner_answered(raw_comments):
+    a, c = youtube.comments("v" * 11, 5, owner_only=True)
+    assert a["text"] == "a" and [r["text"] for r in a["replies"]] == ["a.2"]
+    assert c["text"] == "c" and c["replies"] == []
+    assert raw_comments["max_comments"] == ["550", "50", "500", "10"]
+
+
+def test_owner_only_limit_counts_what_was_found(raw_comments):
+    assert [t["text"] for t in youtube.comments("v" * 11, 1, owner_only=True)] == ["a"]
+
+
+def test_comment_order(raw_comments):
+    assert [t["text"] for t in youtube.comments("v" * 11, 2, "likes")] == ["b", "c"]
+    assert raw_comments["comment_sort"] == ["top"] and raw_comments["max_comments"][1] == "50"
+    youtube.comments("v" * 11, 80, "likes")
+    assert raw_comments["max_comments"][1] == "80"
+    youtube.comments("v" * 11, 2, "newest")
+    assert raw_comments["comment_sort"] == ["new"] and raw_comments["max_comments"][1] == "2"

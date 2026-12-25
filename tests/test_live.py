@@ -53,6 +53,16 @@ def test_comments():
     assert len(youtube.comments("zjkBMFhNj_g", 5)) == 5
 
 
+def test_comment_replies_and_newest():
+    assert any(t["replies"] for t in youtube.comments("zjkBMFhNj_g", 5, replies=2))
+    assert len(youtube.comments("zjkBMFhNj_g", 5, "newest")) == 5
+
+
+def test_comments_of_the_channel_owner():
+    threads = youtube.comments("yVl_G-F7m8c", owner_only=True)
+    assert threads and all(t["owner"] or all(r["owner"] for r in t["replies"]) for t in threads)
+
+
 def test_playlist():
     videos = youtube.playlist_videos("PLAqhIrjkxbuWI23v9cThsA9GvCAUhRvKZ", 2, 2)
     assert [v.id for v in videos] == ["PaCmpygFfXo", "TCH_1BHY58I"]

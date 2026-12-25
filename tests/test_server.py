@@ -222,15 +222,43 @@ def test_playlist_past_its_end(playlist):
         call("get_playlist_transcripts", playlist="x", start=9)
 
 
+def comment(author, text, likes=0, owner=False, pinned=False, replies=()):
+    return {"author": author, "text": text, "likes": likes, "when": "2 years ago", "owner": owner, "pinned": pinned,
+            "replies": list(replies)}  # fmt: skip
+
+
 def test_comments(monkeypatch):
-    monkeypatch.setattr(youtube, "comments", lambda video_id, limit: [
-        {"author": "@bob", "text": "Great\ntalk", "likes": 1200}])
+    monkeypatch.setattr(youtube, "comments", lambda *a, **k: [
+        comment("@bob", "Great\ntalk", likes=1200)])
     out = text("get_comments", video="x")
-    assert "@bob" in out and "1,200" in out and "Great" in out
+    assert "- @bob (1,200 likes, 2 years ago): Great talk" in out
+
+
+def test_replies_are_indented_and_the_owner_is_marked(monkeypatch):
+    monkeypatch.setattr(youtube, "comments", lambda *a, **k: [
+        comment("@bob", "Why?", pinned=True, replies=[comment("@host", "Because.", owner=True)])])
+    out = text("get_comments", video="x", replies=5)
+    assert "- @bob (0 likes, 2 years ago, pinned): Why?\n  - @host (0 likes, 2 years ago, channel owner): Because." in out
+
+
+def test_comment_options_are_passed_on(monkeypatch):
+    seen = []
+    monkeypatch.setattr(youtube, "comments", lambda *a: seen.append(a) or [])
+    text("get_comments", video="x", limit=7, sort="newest", replies=3)
+    out = text("get_comments", video="x", owner_only=True)
+    assert [a[1:] for a in seen] == [(7, "newest", 3, False), (20, "top", 0, True)]
+    assert "channel owner" in out and "first 50" in out
+
+
+def test_most_liked_says_how_far_it_looked(monkeypatch):
+    monkeypatch.setattr(youtube, "comments", lambda *a, **k: [comment("@bob", "Hi")])
+    assert "first 50 " in text("get_comments", video="x", sort="likes")
+    assert "first 80 " in text("get_comments", video="x", sort="likes", limit=80)
+    assert "most liked" not in text("get_comments", video="x")
 
 
 def test_no_comments(monkeypatch):
-    monkeypatch.setattr(youtube, "comments", lambda video_id, limit: [])
+    monkeypatch.setattr(youtube, "comments", lambda *a, **k: [])
     assert "No comments" in text("get_comments", video="x")
 
 
@@ -326,8 +354,8 @@ def test_search_results_stay_within_the_limit(monkeypatch, three_videos):
 
 
 def test_comments_that_do_not_fit_are_counted(monkeypatch):
-    many = [{"author": f"@u{i}", "text": "x" * 900, "likes": 0} for i in range(100)]
-    monkeypatch.setattr(youtube, "comments", lambda video_id, limit: many)
+    many = [comment(f"@u{i}", "x" * 900) for i in range(100)]
+    monkeypatch.setattr(youtube, "comments", lambda *a, **k: many)
     out = text("get_comments", video="x", limit=100)
     shown = out.count("- @u")
     assert len(out) <= server.MAX_CHARS and f"{100 - shown} more comments" in out

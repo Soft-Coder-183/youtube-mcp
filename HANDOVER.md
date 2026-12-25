@@ -45,6 +45,9 @@ Rules, commands and commit/version practice are in `AGENTS.md`; not repeated her
 - **Quick client:** yt-dlp's `android_vr` client gives captions and metadata in 1.5 s against 6 s for the default ones. Its
   stream addresses answer 403, so frames use the default clients.
 - **max_comments** must be a list of four strings. One string `"5,5,0,0"` is silently read as no limit.
+- **Comment options:** YouTube can only order by top and newest. Most liked and channel owner only are picked here from the
+  first 50 comments. Each comment with replies costs one request: many scans of 100 in a row led to a rate limit
+  (2026-12-25), so keep `COMMENT_SCAN` low and space out live tests.
 - **Subscriber count** is missing on channel pages in yt-dlp 2026.12.12; it is read from the channel's first video.
 - **Popular order:** YouTube ignores `sort=p`, so the 200 newest videos are sorted here.
 - **Gemini client** closes when garbage collected: keep it in a variable during the request.
@@ -56,5 +59,7 @@ Rules, commands and commit/version practice are in `AGENTS.md`; not repeated her
 
 ## Open work
 
-- Codex and Antigravity: configured on 2026-12-25, untested in the apps.
+- Codex: configured on 2026-12-25, but no Codex program was found on this computer.
+- Antigravity: its CLI `agy` lists the server and its agent tried to call it (2026-12-25). The call itself waits for the user's
+  permission in the app, so a complete run is untested.
 - `get_summary`: untested with a real key.

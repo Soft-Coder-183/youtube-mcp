@@ -15,6 +15,10 @@ from .render import clock
 
 _log = logging.getLogger(__name__)
 _VIDEO_TTL = 3600
+CommentSort = Literal["top", "newest", "likes"]
+# Every comment with replies costs one more request; scans of 100 with replies soon led to a rate limit.
+COMMENT_SCAN = 50
+OWNER_REPLY_SCAN = 10
 _videos: dict[str, tuple[float, Video]] = {}
 
 _VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
@@ -238,10 +242,19 @@ def playlist_videos(playlist: str, limit: int = 10, start: int = 1) -> list[Vide
     return _list(playlist_url(playlist), limit, start)
 
 
-def comments(video_id: str, limit: int = 20) -> list[dict]:
-    """The top comments, without the replies to them."""
+def comments(
+    video_id: str, limit: int = 20, sort: CommentSort = "top", replies: int = 0, owner_only: bool = False
+) -> list[dict]:
+    """Top-level comments, each with up to that many `replies`.
+
+    owner_only keeps what the channel owner wrote, and the comments they answered. YouTube has no such filter and no
+    order by likes, so both look through the first COMMENT_SCAN comments, or more if the limit is higher for likes.
+    """
+    scan = COMMENT_SCAN if owner_only else max(limit, COMMENT_SCAN) if sort == "likes" else limit
+    per_comment = OWNER_REPLY_SCAN if owner_only else replies
     # In all, top-level, replies, replies per comment. One string "5,5,0,0" is silently read as no limit.
-    asked = {"max_comments": [str(limit), str(limit), "0", "0"], "comment_sort": ["top"]}
+    numbers = [scan * (1 + per_comment), scan, scan * per_comment, per_comment]
+    asked = {"max_comments": [str(n) for n in numbers], "comment_sort": ["new" if sort == "newest" else "top"]}
     try:
         info = extract(
             watch_url(video_id), getcomments=True, extractor_args={"youtube": {**asked, "player_client": ["android_vr"]}}
@@ -250,10 +263,31 @@ def comments(video_id: str, limit: int = 20) -> list[dict]:
         raise
     except YouTubeError:
         info = extract(watch_url(video_id), getcomments=True, extractor_args={"youtube": asked})
-    return [
-        {"author": c.get("author") or "(unknown)", "text": c.get("text") or "", "likes": c.get("like_count") or 0}
-        for c in (info.get("comments") or [])[:limit]
-    ]
+
+    threads: dict[str, dict] = {}
+    for raw in info.get("comments") or []:
+        comment = {
+            "author": raw.get("author") or "(unknown)",
+            "text": raw.get("text") or "",
+            "likes": raw.get("like_count") or 0,
+            "when": raw.get("_time_text") or "",
+            "owner": bool(raw.get("author_is_uploader")),
+            "pinned": bool(raw.get("is_pinned")),
+            "replies": [],
+        }
+        # The ID of a reply, also of a reply to a reply, is "<ID of the top-level comment>.<its own>".
+        root, _, reply = (raw.get("id") or "").partition(".")
+        if not reply:
+            threads[root] = comment
+        elif root in threads and (comment["owner"] or not owner_only):
+            threads[root]["replies"].append(comment)
+
+    found = [t for t in threads.values() if not owner_only or t["owner"] or t["replies"]]
+    if sort == "likes":
+        found.sort(key=lambda t: t["likes"], reverse=True)
+    for thread in found:
+        thread["replies"] = thread["replies"][:per_comment]
+    return found[:limit]
 
 
 def parse_time(value: str) -> float:
