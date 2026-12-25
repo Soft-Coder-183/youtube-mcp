@@ -1,0 +1,6 @@
+{"wireMagic": "pb3", "events": [
+  {"tStartMs": 0, "dDurationMs": 9000, "id": 1},
+  {"tStartMs": 160, "dDurationMs": 4000, "segs": [{"utf8": "hi"}, {"utf8": " everyone", "tOffsetMs": 240}]},
+  {"tStartMs": 2470, "aAppend": 1, "segs": [{"utf8": "\n"}]},
+  {"tStartMs": 4480, "dDurationMs": 3000, "segs": [{"utf8": "two\nlines"}]}
+]}
