@@ -42,7 +42,17 @@ gives up waiting, restart it once more. Tested on Windows; macOS and Linux shoul
   uvx --refresh --from git+https://github.com/Soft-Coder-183/youtube-mcp yt-dlp --version
   ```
 
-The Claude Code subagent, the Gemini key, Codex, and working on the code: [BUILD.md](BUILD.md).
+### Where the Gemini key goes
+
+Only `get_summary` needs it. Create a key at <https://aistudio.google.com/apikey> and store it as an environment variable
+named `GEMINI_API_KEY` on your own computer. Do not write it into this project or into a file you share.
+
+- **Windows:** Start menu > "Edit environment variables for your account" > New > name `GEMINI_API_KEY`, value: your key.
+- **macOS, Linux:** add `export GEMINI_API_KEY="your key"` to `~/.zshrc` or `~/.bashrc`, and start the agent from a terminal.
+
+Then close the agent completely and open it again: a running program does not see a new variable.
+
+The Claude Code subagent, Codex, and working on the code: [BUILD.md](BUILD.md).
 
 Built from ideas and code of two MIT licensed projects:
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

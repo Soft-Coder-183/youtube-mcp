@@ -5,3 +5,4 @@ __pycache__/
 .superpowers/
 dist/
 .env
+test-output/
