@@ -161,3 +161,18 @@ def get_segments(video: Video, lang: str | None = None) -> tuple[Track, list[Seg
     partial.write_text(json.dumps([[s.start, s.text] for s in segments], ensure_ascii=False), "utf8")
     partial.replace(file)
     return track, segments
+
+
+_raw: dict[tuple[str, str, str, str], str] = {}
+
+
+def get_raw(video: Video, lang: str | None, fmt: Format) -> str:
+    """A subtitle file as YouTube delivers it. The last few are kept, so reading in parts asks YouTube once."""
+    track = pick_track(video, lang)
+    key = (video.id, track.kind, track.key, fmt)
+    if key not in _raw:
+        content = download(video, track, fmt)
+        while len(_raw) >= 8:
+            _raw.pop(next(iter(_raw)))
+        _raw[key] = content
+    return _raw[key]
