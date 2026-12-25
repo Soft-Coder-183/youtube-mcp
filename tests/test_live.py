@@ -41,3 +41,16 @@ def test_popular_differs_from_newest():
 def test_channel_info():
     info = youtube.channel_info("@AndrejKarpathy")
     assert info["name"] and info["subscribers"] > 100_000
+
+
+def test_frame():
+    assert youtube.frame(youtube.get_video("zjkBMFhNj_g"), 300, 640).startswith(b"\xff\xd8")
+
+
+def test_comments():
+    assert len(youtube.comments("zjkBMFhNj_g", 5)) == 5
+
+
+def test_playlist():
+    videos = youtube.playlist_videos("PLAqhIrjkxbuWI23v9cThsA9GvCAUhRvKZ", 2, 2)
+    assert [v.id for v in videos] == ["PaCmpygFfXo", "TCH_1BHY58I"]

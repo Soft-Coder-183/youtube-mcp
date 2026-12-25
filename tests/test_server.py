@@ -172,3 +172,63 @@ def test_channel_search_stops_asking_after_a_rate_limit(monkeypatch):
     with pytest.raises(ToolError, match="Limited"):
         call("search_channel_transcripts", channel="@x", query="pricing", max_videos=20)
     assert len(asked) <= 4
+
+
+@pytest.fixture
+def playlist(monkeypatch):
+    """Four videos. Tests fill `said` with the length of each transcript, or an error."""
+    videos = [listed(c) for c in "abcd"]
+    said = {}
+    monkeypatch.setattr(youtube, "playlist_videos", lambda url, limit, start: videos[start - 1 : start - 1 + limit])
+    monkeypatch.setattr(youtube, "get_video", lambda value: next(v for v in videos if v.id == value))
+
+    def segments(video, lang=None):
+        what = said[video.title[-1]]
+        if isinstance(what, Exception):
+            raise what
+        return Track("en", "auto", "en-orig"), [Segment(0, video.title[-1].upper() * what)]
+
+    monkeypatch.setattr(captions, "get_segments", segments)
+    return said
+
+
+def test_playlist_names_the_failed_video(playlist):
+    playlist.update(a=50, b=YouTubeError("This video is private."), c=60)
+    out = text("get_playlist_transcripts", playlist="x", limit=3)
+    assert "A" * 50 in out and "C" * 60 in out and "Video b: This video is private." in out
+
+
+def test_playlist_stays_within_the_budget_and_says_how_to_go_on(playlist):
+    playlist.update(a=15_000, b=15_000, c=15_000, d=10)
+    out = text("get_playlist_transcripts", playlist="x", limit=4)
+    assert len(out) <= server.MAX_CHARS
+    assert "A" * 15_000 in out and "B" * 15_000 in out and "CCC" not in out and "start=3" in out
+
+
+def test_playlist_cuts_a_single_huge_video(playlist):
+    playlist.update(a=90_000, b=10)
+    out = text("get_playlist_transcripts", playlist="x", limit=2)
+    assert len(out) <= server.MAX_CHARS and "get_transcript" in out and "start=2" in out
+
+
+def test_playlist_past_its_end(playlist):
+    with pytest.raises(ToolError, match="No videos"):
+        call("get_playlist_transcripts", playlist="x", start=9)
+
+
+def test_comments(monkeypatch):
+    monkeypatch.setattr(youtube, "comments", lambda video_id, limit: [
+        {"author": "@bob", "text": "Great\ntalk", "likes": 1200}])
+    out = text("get_comments", video="x")
+    assert "@bob" in out and "1,200" in out and "Great" in out
+
+
+def test_no_comments(monkeypatch):
+    monkeypatch.setattr(youtube, "comments", lambda video_id, limit: [])
+    assert "No comments" in text("get_comments", video="x")
+
+
+def test_frame_is_an_image(monkeypatch):
+    monkeypatch.setattr(youtube, "frame", lambda video, seconds, width: b"\xff\xd8picture")
+    content = call("get_video_frame", video="x", time="1:05").content[0]
+    assert content.type == "image" and content.mime_type == "image/jpeg"

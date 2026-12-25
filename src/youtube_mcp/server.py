@@ -7,6 +7,7 @@ from typing import Annotated, Literal
 
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
+from fastmcp.utilities.types import Image
 from pydantic import Field
 
 from . import captions, render, youtube
@@ -248,6 +249,61 @@ def search_channel_transcripts(
             sections.append(f"## {video.title} ({len(hits)} matches, see search_transcript)\n\n{video.url}")
     found = "\n\n".join(sections) or f"No match for {query!r}. The words must match exactly, so try a shorter or other form."
     return f"Read {len(read)} of the {len(videos)} newest videos.\n\n{found}{unread}"
+
+
+@tool
+def get_playlist_transcripts(
+    playlist: Annotated[str, Field(description="Playlist link or ID")],
+    limit: Annotated[int, Field(description="How many videos to read", ge=1, le=20)] = 5,
+    start: Annotated[int, Field(description="Position of the first video to read, counted from 1", ge=1)] = 1,
+    lang: LangArg = None,
+) -> str:
+    """Read several videos of a playlist in one call, as plain text. As many as fit are returned."""
+    videos = youtube.playlist_videos(playlist, limit, start)
+    if not videos:
+        raise YouTubeError(f"No videos in this playlist from position {start} on.")
+    results = _read_all(videos, lang)
+    if all(isinstance(r, YouTubeError) for r in results):
+        raise YouTubeError(f"None of the {len(videos)} videos could be read.{_unread(videos, results)}")
+    room = MAX_CHARS - 200
+    blocks, following = [], start + len(videos)
+    for position, (video, result) in enumerate(zip(videos, results, strict=True), start):
+        if isinstance(result, YouTubeError):
+            block = f"# {video.title}\n\nNot read. {video.title}: {result}"
+        else:
+            full, track, segments = result
+            header = _header(full, track)
+            body = render.transcript(segments, full.chapters)
+            block = f"{header}\n\n{body}"
+            if len(block) > room and not blocks:
+                note = "\n\n(Cut here. Read this video in full with get_transcript.)"
+                block = f"{header}\n\n{render.page(body, 0, room - len(header) - len(note) - 2)[0].rstrip()}{note}"
+        if len(block) + 2 > room and blocks:
+            following = position
+            break
+        blocks.append(block)
+        room -= len(block) + 2
+    more = len(videos) == limit or following < start + len(videos)
+    note = f"\n\n---\nFor the next videos repeat the call with start={following}" if more else ""
+    return "\n\n".join(blocks) + note
+
+
+@tool
+def get_comments(video: VideoArg, limit: Annotated[int, Field(ge=1, le=100)] = 20) -> str:
+    """Read the top comments of a video, to learn how viewers reacted. Replies are not included."""
+    v = youtube.get_video(video)
+    lines = [f"- {c['author']} ({c['likes']:,} likes): {' '.join(c['text'].split())}" for c in youtube.comments(v.id, limit)]
+    return f"{_header(v)}\n\n{render.page(chr(10).join(lines), 0, MAX_CHARS - 1000)[0] or 'No comments, or they are turned off.'}"
+
+
+@tool
+def get_video_frame(
+    video: VideoArg,
+    time: Annotated[str, Field(description="Moment as M:SS, H:MM:SS or seconds")],
+    width: Annotated[int, Field(description="Width in pixels", ge=160, le=1920)] = 1280,
+) -> Image:
+    """See the screen at one moment, for example a slide or code. Find the moment with search_transcript."""
+    return Image(data=youtube.frame(youtube.get_video(video), youtube.parse_time(time), width), format="jpeg")
 
 
 def main() -> None:

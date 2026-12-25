@@ -2,6 +2,7 @@ import pytest
 
 from youtube_mcp import youtube
 from youtube_mcp.errors import RateLimited, YouTubeError
+from youtube_mcp.models import Video
 from youtube_mcp.youtube import channel_url, parse_video_id
 
 
@@ -149,3 +150,72 @@ def test_channel_without_a_videos_tab_still_has_info(monkeypatch):
 
     monkeypatch.setattr(youtube, "extract", extract)
     assert youtube.channel_info("@ada")["subscribers"] == 5
+
+
+@pytest.mark.parametrize("value,seconds", [("4:12", 252), ("1:02:03", 3723), ("90", 90), ("1:02.5", 62.5)])
+def test_parse_time(value, seconds):
+    assert youtube.parse_time(value) == seconds
+
+
+@pytest.mark.parametrize("value", ["abc", "", "-5", "1:2:3:4"])
+def test_parse_time_rejects(value):
+    with pytest.raises(YouTubeError):
+        youtube.parse_time(value)
+
+
+def test_frame_past_the_end_names_the_duration():
+    video = Video(id="a" * 11, title="A", channel="", url="u", duration=125)
+    with pytest.raises(YouTubeError, match="2:05"):
+        youtube.frame(video, 126)
+
+
+def test_frame_without_ffmpeg_is_a_clear_error(monkeypatch):
+    monkeypatch.setattr(youtube.shutil, "which", lambda name: None)
+    with pytest.raises(YouTubeError, match="ffmpeg"):
+        youtube.frame(Video(id="a" * 11, title="A", channel="", url="u", duration=125), 5)
+
+
+def test_frame_takes_the_best_picture_up_to_1080p():
+    formats = [
+        {"url": "audio", "vcodec": "none", "height": None, "protocol": "https"},
+        {"url": "4k", "vcodec": "av01", "height": 2160, "protocol": "https"},
+        {"url": "hd", "vcodec": "avc1", "height": 1080, "protocol": "https"},
+        {"url": "story", "vcodec": "none", "height": 90, "protocol": "mhtml"},
+        {"url": "sd", "vcodec": "avc1", "height": 360, "protocol": "https"},
+    ]
+    assert youtube.picture_format(formats)["url"] == "hd"
+    assert youtube.picture_format(formats[:2])["url"] == "4k"
+    with pytest.raises(YouTubeError):
+        youtube.picture_format(formats[:1])
+
+
+@pytest.mark.parametrize("value", [
+    "PLAqhIrjkxbuWI23v9cThsA9GvCAUhRvKZ",
+    "https://www.youtube.com/playlist?list=PLAqhIrjkxbuWI23v9cThsA9GvCAUhRvKZ",
+    "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PLAqhIrjkxbuWI23v9cThsA9GvCAUhRvKZ&index=2",
+])
+def test_playlist_url(value):
+    assert youtube.playlist_url(value) == "https://www.youtube.com/playlist?list=PLAqhIrjkxbuWI23v9cThsA9GvCAUhRvKZ"
+
+
+@pytest.mark.parametrize("value", ["", "https://evil.com/?list=PLAqhIrjkxbuWI23v9cThsA9GvCAUhRvKZ", "dQw4w9WgXcQ"])
+def test_playlist_url_rejects(value):
+    with pytest.raises(YouTubeError):
+        youtube.playlist_url(value)
+
+
+def test_frame_prefers_streams_that_open_quickly():
+    formats = [
+        {"url": "slow", "vcodec": "av01", "height": 1080, "protocol": "https"},
+        {"url": "quick", "vcodec": "avc1", "height": 1080, "protocol": "m3u8_native"},
+        {"url": "middle", "vcodec": "avc1", "height": 1080, "protocol": "https"},
+    ]
+    assert youtube.picture_format(formats)["url"] == "quick"
+
+
+def test_frame_does_not_use_the_fast_client(monkeypatch):
+    calls = fake_extract(monkeypatch, INFO, {"formats": []})
+    monkeypatch.setattr(youtube.shutil, "which", lambda name: name)
+    with pytest.raises(YouTubeError, match="no picture"):
+        youtube.frame(Video(id="a" * 11, title="A", channel="", url="u", duration=125), 5)
+    assert calls == ["full"]

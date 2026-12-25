@@ -2,6 +2,8 @@
 
 import logging
 import re
+import shutil
+import subprocess
 import time
 from datetime import UTC, datetime
 from typing import Literal
@@ -11,6 +13,7 @@ import yt_dlp
 
 from .errors import RateLimited, YouTubeError, from_yt_dlp
 from .models import Chapter, Video
+from .render import clock
 
 _log = logging.getLogger(__name__)
 _VIDEO_TTL = 3600
@@ -156,13 +159,13 @@ _UPLOADED = {"hour": "EgIIAQ==", "today": "EgIIAg==", "week": "EgIIAw==", "month
 _POPULAR_POOL = 200
 
 
-def _list(url: str, limit: int) -> list[Video]:
-    """The first videos of any list page, without opening each one."""
+def _list(url: str, limit: int, start: int = 1) -> list[Video]:
+    """Videos of any list page, without opening each one."""
     info = extract(
         url,
         noplaylist=False,
         extract_flat=True,
-        playlistend=limit,
+        playlist_items=f"{start}:{start + limit - 1}",
         extractor_args={"youtubetab": {"approximate_date": [""]}},
     )
     return [to_video(e) for e in info.get("entries") or [] if e and _VIDEO_ID.fullmatch(e.get("id") or "")]
@@ -213,3 +216,82 @@ def channel_info(channel: str) -> dict:
         "subscribers": subscribers,
         "description": (info.get("description") or "").strip(),
     }
+
+
+def playlist_url(value: str) -> str:
+    value = value.strip()
+    list_id = value
+    if not re.fullmatch(r"(PL|UU|OL|FL)[\w-]{10,}", value):
+        host, _, query = _split(value)
+        list_id = query.get("list", [""])[0] if host in _HOSTS or host == "youtu.be" else ""
+    if not re.fullmatch(r"[\w-]{10,}", list_id):
+        raise YouTubeError(f"Not a YouTube playlist link or playlist ID: {value!r}")
+    return f"https://www.youtube.com/playlist?list={list_id}"
+
+
+def playlist_videos(playlist: str, limit: int = 10, start: int = 1) -> list[Video]:
+    return _list(playlist_url(playlist), limit, start)
+
+
+def comments(video_id: str, limit: int = 20) -> list[dict]:
+    """The top comments, without the replies to them."""
+    asked = {"max_comments": [f"{limit},{limit},0,0"], "comment_sort": ["top"]}
+    try:
+        info = extract(
+            watch_url(video_id), getcomments=True, extractor_args={"youtube": {**asked, "player_client": ["android_vr"]}}
+        )
+    except RateLimited:
+        raise
+    except YouTubeError:
+        info = extract(watch_url(video_id), getcomments=True, extractor_args={"youtube": asked})
+    return [
+        {"author": c.get("author") or "(unknown)", "text": c.get("text") or "", "likes": c.get("like_count") or 0}
+        for c in (info.get("comments") or [])[:limit]
+    ]
+
+
+def parse_time(value: str) -> float:
+    value = value.strip()
+    if not re.fullmatch(r"(\d+:){0,2}\d+(\.\d+)?", value):
+        raise YouTubeError(f"Not a time: {value!r}. Use seconds, M:SS or H:MM:SS.")
+    seconds = 0.0
+    for part in value.split(":"):
+        seconds = seconds * 60 + float(part)
+    return seconds
+
+
+def picture_format(formats: list[dict]) -> dict:
+    """The sharpest picture up to 1080p, or the smallest one above that."""
+    pictures = [f for f in formats if f.get("vcodec") not in (None, "none") and f.get("height") and f.get("url")]
+    if not pictures:
+        raise YouTubeError("YouTube offers no picture stream for this video.")
+    fitting = [f for f in pictures if f["height"] <= 1080]
+    if not fitting:
+        return min(pictures, key=lambda f: f["height"])
+    # Same picture, different waiting time: HLS with H.264 opened in about 4 s, AV1 over https in up to 14 s.
+    return max(fitting, key=lambda f: (f["height"], f["vcodec"].startswith("avc1"), "m3u8" in f.get("protocol", "")))
+
+
+def frame(video: Video, seconds: float, width: int = 1280) -> bytes:
+    """One picture of the video as JPEG. Only the part around that moment is downloaded."""
+    if video.duration and seconds > video.duration:
+        raise YouTubeError(f"The video is only {clock(video.duration)} long.")
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise YouTubeError("Taking a frame needs ffmpeg, which was not found on this computer.")
+    # Not extract_video: the stream addresses of its quick client answer 403.
+    source = picture_format(extract(video.url).get("formats") or [])
+    headers = "".join(f"{k}: {v}\r\n" for k, v in (source.get("http_headers") or {}).items())
+    command = [
+        ffmpeg, "-loglevel", "error", "-headers", headers, "-ss", str(seconds), "-i", source["url"],
+        "-frames:v", "1", "-vf", f"scale='min({width},iw)':-2", "-f", "image2", "-c:v", "mjpeg", "-q:v", "3", "pipe:1",
+    ]  # fmt: skip
+    try:
+        # stdin must be closed to ffmpeg: it is the MCP connection.
+        done = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+    except subprocess.TimeoutExpired as e:
+        raise YouTubeError("Taking the frame took longer than a minute.") from e
+    if not done.stdout:
+        _log.warning("ffmpeg: %s", done.stderr.decode(errors="replace")[-500:])
+        raise YouTubeError("No frame could be read at this time. Try a slightly earlier one.")
+    return done.stdout
