@@ -1,0 +1,28 @@
+[project]
+name = "youtube-mcp"
+version = "0.1.0"
+description = "One MCP server that lets AI agents find, read and summarize YouTube videos"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "fastmcp>=4.2.11",
+    "google-genai>=3.12.0",
+    "yt-dlp[curl-cffi,default]>=2026.12.12",
+]
+
+[project.scripts]
+youtube-mcp = "youtube_mcp.server:main"
+
+[build-system]
+requires = ["uv_build>=0.13.8,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["live: talks to YouTube or Gemini"]
+addopts = "-m 'not live'"
