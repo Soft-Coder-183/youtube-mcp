@@ -144,11 +144,16 @@ def to_video(info: dict) -> Video:
     )
 
 
+def known_video(video_id: str) -> Video | None:
+    """A video whose metadata was read recently, without asking YouTube."""
+    cached = _videos.get(video_id)
+    return cached[1] if cached and time.monotonic() - cached[0] < _VIDEO_TTL else None
+
+
 def get_video(value: str) -> Video:
     video_id = parse_video_id(value)
-    cached = _videos.get(video_id)
-    if cached and time.monotonic() - cached[0] < _VIDEO_TTL:
-        return cached[1]
+    if known := known_video(video_id):
+        return known
     video = to_video(extract_video(watch_url(video_id)))
     _videos[video_id] = (time.monotonic(), video)
     return video

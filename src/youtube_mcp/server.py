@@ -35,7 +35,7 @@ LangArg = Annotated[
     str | None, Field(description="Language code such as 'en' or 'tr'. Leave empty for the language spoken in the video")
 ]
 ChannelArg = Annotated[str, Field(description="Channel @handle, link or channel ID")]
-PhraseArg = Annotated[str, Field(description="Exact word or phrase, in the language of the video. Case is ignored")]
+PhraseArg = Annotated[str, Field(description="Word or phrase as it is said, in the language of the video. Also finds words that begin with it")]
 CursorArg = Annotated[int, Field(description="Where to continue; the previous part names the value", ge=0)]
 
 
@@ -147,8 +147,12 @@ def get_raw_subtitles(
     format: Annotated[Literal["srt", "vtt"], Field(description="Subtitle file format")] = "srt",
     cursor: CursorArg = 0,
 ) -> str:
-    """Get the subtitle file itself (SRT or VTT) with all its timing. To read a video, use get_transcript instead."""
-    return _part(captions.get_raw(youtube.get_video(video), lang, format), cursor, MAX_CHARS)
+    """Get the subtitle file itself (SRT or VTT) with all its timing. To read a video, use get_transcript instead.
+
+    The first line names the track and is not part of the file.
+    """
+    track, content = captions.get_raw(youtube.get_video(video), lang, format)
+    return f"Track: {track.lang} ({track.kind})\n\n{_part(content, cursor, MAX_CHARS - 100)}"
 
 
 def _video_list(videos: list[Video]) -> str:
@@ -164,8 +168,19 @@ def _video_list(videos: list[Video]) -> str:
     return "\n".join(lines) or "No videos found."
 
 
-def _matches(video: Video, hits: list[Segment]) -> str:
-    return "\n".join(f"- [{clock(h.start)}] {h.text}\n  {video.url}&t={int(h.start)}s" for h in hits)
+def _fit(lines: list[str], room: int) -> list[str]:
+    """As many whole lines from the start as fit."""
+    shown = []
+    for line in lines:
+        room -= len(line) + 1
+        if room < 0:
+            break
+        shown.append(line)
+    return shown
+
+
+def _matches(video: Video, hits: list[Segment]) -> list[str]:
+    return [f"- [{clock(h.start)}] {h.text}\n  {video.url}&t={int(h.start)}s" for h in hits]
 
 
 @tool
@@ -205,26 +220,35 @@ def search_transcript(video: VideoArg, query: PhraseArg, lang: LangArg = None) -
     track, segments = captions.get_segments(v, lang)
     hits = render.find(segments, query)
     if not hits:
-        return f"{_header(v, track)}\n\nNo match for {query!r}. The words must match exactly, so try a shorter or other form."
-    more = f"\n\n{len(hits) - 30} more matches are not shown." if len(hits) > 30 else ""
-    return f"{_header(v, track)}\n\n{_matches(v, hits[:30])}{more}"
+        return f"{_header(v, track)}\n\nNo match for {query!r}. Try a shorter form or another word."
+    header = _header(v, track)
+    shown = _fit(_matches(v, hits[:30]), MAX_CHARS - len(header) - 100)
+    more = f"\n\n{len(hits) - len(shown)} more matches are not shown." if len(hits) > len(shown) else ""
+    return f"{header}\n\n{chr(10).join(shown)}{more}"
 
 
 def _read_all(videos: list[Video], lang: str | None = None) -> list[tuple[Video, Track, list[Segment]] | YouTubeError]:
-    """Read several videos. A failure takes the video's place. After a rate limit the rest is not asked for."""
-    limited = threading.Event()
+    """Read several videos. A failure takes the video's place. After a rate limit only cached videos are read."""
+    limited, metadata_limited = threading.Event(), threading.Event()
 
     def read(video: Video):
-        if limited.is_set():
+        if limited.is_set() and not captions.is_cached(video.id):
             return RateLimited("Skipped because YouTube is limiting requests.")
+        if metadata_limited.is_set() and not youtube.known_video(video.id):
+            return RateLimited("Skipped because YouTube is limiting requests.")
+        full = None
         try:
             full = youtube.get_video(video.id)
             return full, *captions.get_segments(full, lang)
         except RateLimited as e:
             limited.set()
+            if full is None:
+                metadata_limited.set()
             return e
         except YouTubeError as e:
             return e
+        except Exception as e:  # one odd video must not cost the others
+            return YouTubeError(f"Unexpected problem ({type(e).__name__}).")
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         return list(pool.map(read, videos))
@@ -250,17 +274,18 @@ def search_channel_transcripts(
     read = [r for r in results if not isinstance(r, YouTubeError)]
     if not read:
         raise YouTubeError(f"None of the {len(videos)} videos could be read.{unread}")
-    sections, room = [], 20
+    sections, room, space = [], 20, MAX_CHARS - len(unread) - 200 - 200 * len(read)
     for video, _, segments in read:
         hits = render.find(segments, query)
-        shown = hits[: min(3, room)]
+        shown = _fit(_matches(video, hits[: min(3, room)]), space)
         room -= len(shown)
+        space -= sum(len(line) + 1 for line in shown)
         if shown:
             more = f" ({len(hits)} matches, first {len(shown)} shown)" if len(hits) > len(shown) else ""
-            sections.append(f"## {video.title}{more}\n\n{_matches(video, shown)}")
+            sections.append(f"## {video.title}{more}\n\n{chr(10).join(shown)}")
         elif hits:
             sections.append(f"## {video.title} ({len(hits)} matches, see search_transcript)\n\n{video.url}")
-    found = "\n\n".join(sections) or f"No match for {query!r}. The words must match exactly, so try a shorter or other form."
+    found = "\n\n".join(sections) or f"No match for {query!r}. Try a shorter form or another word."
     return f"Read {len(read)} of the {len(videos)} newest videos.\n\n{found}{unread}"
 
 
@@ -305,8 +330,11 @@ def get_playlist_transcripts(
 def get_comments(video: VideoArg, limit: Annotated[int, Field(ge=1, le=100)] = 20) -> str:
     """Read the top comments of a video, to learn how viewers reacted. Replies are not included."""
     v = youtube.get_video(video)
+    header = _header(v)
     lines = [f"- {c['author']} ({c['likes']:,} likes): {' '.join(c['text'].split())}" for c in youtube.comments(v.id, limit)]
-    return f"{_header(v)}\n\n{render.page(chr(10).join(lines), 0, MAX_CHARS - 1000)[0] or 'No comments, or they are turned off.'}"
+    shown = _fit(lines, MAX_CHARS - len(header) - 100)
+    more = f"\n\n{len(lines) - len(shown)} more comments did not fit." if len(lines) > len(shown) else ""
+    return f"{header}\n\n{chr(10).join(shown) or 'No comments, or they are turned off.'}{more}"
 
 
 @tool

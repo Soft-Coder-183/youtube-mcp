@@ -1,5 +1,6 @@
 """Text work only: chapters, paragraphs, timestamps, parts and search."""
 
+import re
 from bisect import bisect_right
 
 from .errors import YouTubeError
@@ -67,11 +68,19 @@ def fold(text: str) -> str:
     return " ".join(text.replace("İ", "i").replace("I", "i").replace("ı", "i").casefold().split())
 
 
+_NO_SPACES = re.compile(r"[\u0e00-\u0eff\u3040-\u30ff\u3400-\u9fff]")
+
+
 def find(segments: list[Segment], query: str, context: int = 2) -> list[Segment]:
-    """Passages that contain the query, also when it runs over several segments. `start` is the time of the match."""
+    """Passages that contain the query, also when it runs over several segments. `start` is the time of the match.
+
+    A match must begin where a word begins, so "AI" is not found in "said". It may end inside one, because Turkish and
+    others put endings on words. Thai, Chinese and Japanese do not separate words, so there any place counts.
+    """
     wanted = fold(query)
     if not wanted:
         raise YouTubeError("The search text is empty.")
+    boundary = wanted[0].isalnum() and not _NO_SPACES.match(wanted)
     texts = [fold(s.text) for s in segments]
     starts, position = [], 0
     for text in texts:
@@ -82,7 +91,8 @@ def find(segments: list[Segment], query: str, context: int = 2) -> list[Segment]
     while at != -1:
         first = bisect_right(starts, at) - 1
         last = bisect_right(starts, at + len(wanted) - 1) - 1
-        if first >= shown:
+        inside_word = boundary and at > 0 and whole[at - 1].isalnum()
+        if first >= shown and not inside_word:
             end = min(last + context + 1, len(segments))
             passage = segments[max(first - context, shown) : end]
             hits.append(Segment(segments[first].start, " ".join(s.text for s in passage)))

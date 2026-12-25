@@ -23,10 +23,12 @@ agent -> stdio -> server.py -> youtube.py, captions.py -> yt-dlp -> YouTube
 ## Captions
 
 - With no `lang`: manual track in the spoken language, else the automatic one. `<lang>-orig` marks the automatic track of the
-  spoken language; all other automatic tracks are machine translations and are never used.
+  spoken language, else the plain key equal to the language YouTube reports. All others are machine translations and are
+  never used. A specific `lang` such as `pt-BR` prefers an exact track of any kind; the two Chinese scripts never replace each
+  other.
 - Cache: `~/.youtube-mcp/cache`, one JSON per track, never expires. File names hold the video ID in hex, because Windows
   ignores case and video IDs do not. Safe to delete.
-- After a 429 no captions are asked for during 10, 20, 40, then 60 minutes. The state is per process, so two agents do not
+- After a 429 only cached transcripts are read, and no captions are asked for during 10, 20, 40, then 60 minutes. The state is per process, so two agents do not
   share it.
 
 ## Build and test

@@ -62,8 +62,7 @@ def test_hold_doubles_and_clears():
     with pytest.raises(RateLimited):
         h.check()
     now[0] = 601 + 1201
-    h.check()
-    h.delivered()
+    h.delivered(h.check())
     h.refused()
     now[0] += 601
     h.check()
@@ -162,3 +161,49 @@ def test_get_video_reads_metadata(monkeypatch):
     v = youtube.get_video("https://youtu.be/dQw4w9WgXcQ")
     assert (v.title, v.upload_date, v.chapters[0].end) == ("T", "2026-03-15", 30)
     assert v.manual_langs == ["en"] and v.auto_langs == ["en-orig"]
+
+
+def test_transcript_survives_a_cache_that_cannot_be_written(cache, monkeypatch):
+    def locked(self, target):
+        raise PermissionError(5, "Access is denied")
+
+    monkeypatch.setattr(captions, "_fetch", lambda *a: json3("ok"))
+    monkeypatch.setattr(Path, "replace", locked)
+    assert get_segments(video(auto=["en-orig"]))[1] == [Segment(0.0, "ok")]
+    assert not list(captions.CACHE_DIR.glob("*.tmp"))
+
+
+def test_response_that_is_not_json_is_a_clear_error(cache, monkeypatch):
+    monkeypatch.setattr(captions, "_fetch", lambda *a: "<html>sorry</html>")
+    with pytest.raises(YouTubeError, match="unreadable"):
+        get_segments(video(auto=["en-orig"]))
+
+
+@pytest.mark.parametrize("v,lang,key", [
+    (video(manual=["zh-Hans", "zh-Hant"]), "zh-TW", "zh-Hant"),
+    (video(manual=["zh-Hant"], auto=["zh-Hans-orig"]), "zh-Hans", "zh-Hans-orig"),
+    (video(manual=["pt-PT"], auto=["pt-BR-orig"]), "pt-BR", "pt-BR-orig"),
+    (video(manual=["pt-PT"]), "pt-BR", "pt-PT"),
+    (video(manual=["en-US"], auto=["en-orig"]), "en", "en-US"),
+])
+def test_language_variants(v, lang, key):
+    assert pick_track(v, lang).key == key
+
+
+def test_the_other_chinese_script_is_not_a_match():
+    with pytest.raises(YouTubeError, match="zh-Hans"):
+        pick_track(video(manual=["zh-Hans"]), "zh-TW")
+
+
+def test_translation_from_a_manual_track_is_not_the_original():
+    with pytest.raises(YouTubeError, match="de"):
+        pick_track(video(manual=["de"], auto=["en-de"], language="en"), None)
+
+
+def test_download_already_running_does_not_cancel_the_hold():
+    h = RateLimitHold(clock=lambda: 0.0)
+    early = h.check()
+    h.refused()
+    h.delivered(early)
+    with pytest.raises(RateLimited):
+        h.check()

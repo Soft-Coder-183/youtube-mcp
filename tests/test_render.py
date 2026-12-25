@@ -100,3 +100,10 @@ def test_find_nothing():
     assert find([Segment(0, "hello")], "bye") == []
     with pytest.raises(YouTubeError):
         find([Segment(0, "hello")], "  ")
+
+
+def test_find_matches_at_the_start_of_words_only():
+    assert find([Segment(0, "He said we were waiting again in the main hall")], "AI") == []
+    assert find([Segment(0, "bugün yapay zekanın geleceği")], "zeka")
+    assert find([Segment(0, "I think (AI) matters")], "ai")
+    assert find([Segment(0, "我们谈人工智能")], "智能")

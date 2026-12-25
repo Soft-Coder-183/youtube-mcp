@@ -12,6 +12,8 @@ from youtube_mcp import captions, server, summary, youtube
 from youtube_mcp.errors import RateLimited, YouTubeError
 from youtube_mcp.models import Chapter, Segment, Track, Video
 
+REAL_GET_SEGMENTS = captions.get_segments
+
 VIDEO = Video(
     id="dQw4w9WgXcQ", title="My talk", channel="Ada", url="https://www.youtube.com/watch?v=dQw4w9WgXcQ", duration=125,
     views=1234567, upload_date="2026-03-15", description="About things", tags=["ai"], language="en",
@@ -101,7 +103,7 @@ def test_available_subtitles_leave_out_translations():
 
 def test_raw_subtitles(monkeypatch):
     monkeypatch.setattr(captions, "download", lambda video, track, fmt: f"{fmt} {track.key}")
-    assert text("get_raw_subtitles", video="x", lang="de", format="vtt") == "vtt de"
+    assert text("get_raw_subtitles", video="x", lang="de", format="vtt").endswith("vtt de")
 
 
 def listed(letter, **more):
@@ -278,3 +280,60 @@ def test_start_does_not_load_the_slow_libraries():
     """Agents give a server limited time to start. These two cost about 3 s and are only needed by tool calls."""
     code = "import sys, youtube_mcp.server; print([m for m in ('yt_dlp', 'google.genai') if m in sys.modules])"
     assert subprocess.run([sys.executable, "-c", code], capture_output=True, text=True).stdout.strip() == "[]"
+
+
+@pytest.fixture(autouse=True)
+def empty_cache(tmp_path, monkeypatch):
+    monkeypatch.setattr(captions, "CACHE_DIR", tmp_path)
+    monkeypatch.setattr(captions, "HOLD", captions.RateLimitHold())
+    monkeypatch.setattr(youtube, "_videos", {})
+
+
+def test_unexpected_error_in_one_video_does_not_lose_the_others(monkeypatch, three_videos):
+    def segments(video, lang=None):
+        if video.title == "Video b":
+            raise OSError("disk trouble")
+        return Track("en", "auto", "en-orig"), [Segment(0, "pricing")]
+
+    monkeypatch.setattr(captions, "get_segments", segments)
+    out = text("search_channel_transcripts", channel="@x", query="pricing")
+    assert "Read 2 of the 3" in out and "Video b" in out.split("Not read:")[1]
+
+
+def test_cached_videos_are_read_during_a_limit(monkeypatch):
+    videos = [listed(c, auto_langs=["en-orig"]) for c in "abcdefghij"]
+    monkeypatch.setattr(youtube, "channel_videos", lambda c, n, s: (videos, 10))
+    monkeypatch.setattr(youtube, "get_video", lambda value: next(v for v in videos if v.id == value))
+    monkeypatch.setattr(captions, "get_segments", REAL_GET_SEGMENTS)
+    monkeypatch.setattr(captions, "_fetch", lambda *a: '{"events": [{"segs": [{"utf8": "pricing"}]}]}')
+    for v in videos[1:]:
+        REAL_GET_SEGMENTS(v)
+
+    def refuse(*a):
+        raise RateLimited("Limited.")
+
+    monkeypatch.setattr(captions, "_fetch", refuse)
+    out = text("search_channel_transcripts", channel="@x", query="pricing")
+    assert "Read 9 of the 10" in out
+
+
+def test_search_results_stay_within_the_limit(monkeypatch, three_videos):
+    long = [Segment(i, "pricing " + "x" * 2000) for i in range(300)]
+    monkeypatch.setattr(captions, "get_segments", lambda *a, **k: (Track("en", "manual", "en"), long))
+    one = text("search_transcript", video="a" * 11, query="pricing")
+    assert len(one) <= server.MAX_CHARS and "more matches" in one
+    assert len(text("search_channel_transcripts", channel="@x", query="pricing")) <= server.MAX_CHARS
+
+
+def test_comments_that_do_not_fit_are_counted(monkeypatch):
+    many = [{"author": f"@u{i}", "text": "x" * 900, "likes": 0} for i in range(100)]
+    monkeypatch.setattr(youtube, "comments", lambda video_id, limit: many)
+    out = text("get_comments", video="x", limit=100)
+    shown = out.count("- @u")
+    assert len(out) <= server.MAX_CHARS and f"{100 - shown} more comments" in out
+    assert out.count("x" * 900) == shown
+
+
+def test_raw_subtitles_name_the_track(monkeypatch):
+    monkeypatch.setattr(captions, "download", lambda video, track, fmt: "content")
+    assert text("get_raw_subtitles", video="x", lang="de") == "Track: de (manual)\n\ncontent"
