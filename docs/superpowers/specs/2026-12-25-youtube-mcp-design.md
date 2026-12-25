@@ -12,7 +12,8 @@ overlapping servers is hard for a model.
 
 - One local stdio MCP server with 14 tools, merging yt-mcp-server 0.1.2 and transcriptor-mcp (both MIT).
 - Transcripts without timestamps by default, split by `## Chapter` headings. Timestamps are an option.
-- A summary tool whose result reaches the agent without the full transcript entering its context.
+- Two ways to summarize, both keeping the full transcript out of the main agent's context: a subagent that reads the
+  transcript, and a video model that watches the video.
 - 13 tools work without any API key. Only `get_summary` needs `GEMINI_API_KEY`.
 
 ## Non-goals
@@ -31,7 +32,7 @@ widgets, `open_subtitle_file`, a separate command line tool.
 | Group | Tool | Behaviour |
 |---|---|---|
 | Read | `get_transcript` | Plain text with chapter headings; `timestamps`, `lang`, `chapter`, `cursor` options |
-| Read | `get_summary` | Gemini summary; optional `focus` question and output `language`; watches the video if it has no captions |
+| Read | `get_summary` | Gemini watches the video itself; optional `focus` question and output `language` |
 | Read | `search_transcript` | Matches with context, timestamp and direct link |
 | Read | `get_playlist_transcripts` | Several transcripts within one size budget |
 | Discover | `search_videos` | Query, limit, upload date filter |
@@ -44,6 +45,16 @@ widgets, `open_subtitle_file`, a separate command line tool.
 | Detail | `get_video_frame` | One image at a time |
 | Files | `get_available_subtitles` | Manual tracks and the original automatic track |
 | Files | `get_raw_subtitles` | SRT or VTT, in parts |
+
+## Summaries (added on 2026-12-25 at the user's request)
+
+| Way | How | Needs |
+|---|---|---|
+| Subagent, the default | `youtube-summarizer` in Claude Code reads the transcript and returns only the summary. Server instructions tell other agents to delegate the same way if they have subagents | Nothing |
+| Video model | `get_summary`: Gemini Helium watches the video. For missing captions, or when the screen matters | `GEMINI_API_KEY` |
+
+An MCP server cannot start a subagent, so the first way is an agent definition plus instructions, not a tool. GPT was
+considered as the video model and left out: Gemini takes YouTube links directly.
 
 ## Rules that matter
 

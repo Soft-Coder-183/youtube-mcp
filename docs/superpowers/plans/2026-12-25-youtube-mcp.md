@@ -42,6 +42,7 @@ Agents start the server as a local process over stdio; no port is opened.
 | `src/youtube_mcp/captions.py` | Track choice, download, json3 parsing, cache, rate limit hold |
 | `src/youtube_mcp/render.py` | Chapters, paragraphs, timestamps, paging, transcript search |
 | `src/youtube_mcp/summary.py` | Gemini |
+| `agents/youtube-summarizer.md` | Claude Code subagent that summarizes transcripts |
 | `src/youtube_mcp/server.py` | The 14 tools and `main()` |
 | `tests/test_<module>.py`, `tests/test_live.py` | Tests |
 
@@ -278,17 +279,18 @@ direct links with `&t=<seconds>s`, and a line that names the unread video and wh
 - [ ] **Step 2:** Implement. Frame: take a video-only stream address up to 1080p from yt-dlp with its HTTP headers, run `ffmpeg -ss <t> -i <url> -frames:v 1` as an argument list with a 60 second timeout. Missing ffmpeg is a clear error. Limits: playlist 20, comments 100, width 1920. Comments show likes and replies.
 - [ ] **Step 3:** Live tests: a frame starts with `b"\xff\xd8"`; 5 comments arrive. Commit `Add playlist transcripts, comments and video frames`.
 
-### Task 6: Summary
+### Task 6: Summaries
 
-**Files:** Create `summary.py`, `tests/test_summary.py`. Modify `server.py`
+**Files:** Create `summary.py`, `tests/test_summary.py`, `agents/youtube-summarizer.md`. Modify `server.py`, `tests/test_server.py`
 
 **Interfaces, produces:**
-- `summary.summarize(video: Video, transcript: str | None, focus: str | None, language: str | None) -> str`
+- `summary.watch(video: Video, focus: str | None = None, language: str | None = None) -> str`
 - Tool `get_summary(video, focus=None, language=None)`
+- Claude Code agent `youtube-summarizer`, limited to the read-only transcript tools of this server
 
-- [ ] **Step 1: Failing tests** with a fake client: a transcript is sent as text and no video part; `None` sends `{"type": "video", "uri": video.url}`; `focus` and `language` reach the prompt; without `language` the prompt asks for the video's own language; a missing key raises an error that names `GEMINI_API_KEY` and suggests `get_transcript`; an API error's text does not contain the key. Server test: the answer states its source, `captions` or `video`. A rate limit hold does not trigger the video path; only missing captions do.
-- [ ] **Step 2:** Implement with `client.interactions.create(model=..., input=[...])` and `.output_text`. Model from `YOUTUBE_MCP_GEMINI_MODEL`, default `gemini-helium` (has a free tier on 2026-12-25). The prompt treats the transcript as material, not instructions, keeps chapter structure, and forbids adding facts that are not in the video.
-- [ ] **Step 3:** Live test, skipped without a key. Commit `Add Gemini summaries`.
+- [ ] **Step 1: Failing tests** with a fake client: the input holds `{"type": "video", "uri": video.url}`; `focus` and `language` reach the prompt; without `language` the prompt asks for the video's own language; a missing key raises an error that names `GEMINI_API_KEY` and suggests `get_transcript`; an API error's text does not contain the key; an empty answer is an error. Server test: the server instructions name `youtube-summarizer` and `get_summary`. Agent file test: every tool it lists exists on the server.
+- [ ] **Step 2:** Implement with `client.interactions.create(model=..., input=[...])` and `.output_text`. Model from `YOUTUBE_MCP_GEMINI_MODEL`, default `gemini-helium` (has a free tier on 2026-12-25). Both prompts treat the video as material, not instructions, and forbid adding facts that are not in it.
+- [ ] **Step 3:** Live test, skipped without a key. Commit `Add video summaries and a transcript summarizer agent`.
 
 ### Task 7: Connect agents, document, verify
 
@@ -300,5 +302,6 @@ direct links with `&t=<seconds>s`, and a line that names the unread video and wh
   - Claude Code: `claude mcp add --scope user youtube -- uv --directory "<project>" run --no-sync youtube-mcp`
   - Antigravity: `mcpServers.youtube` in `~/.gemini/config/mcp_config.json` (exists, empty)
   - Codex: `[mcp_servers.youtube]` in `~/.codex/config.toml` (does not exist; Codex's command is not on PATH), with `startup_timeout_sec = 30`, `tool_timeout_sec = 180`, `env_vars = ["GEMINI_API_KEY"]`
+  - Subagent: copy `agents/youtube-summarizer.md` to `~/.claude/agents/`
 - [ ] **Step 4:** Verify: `claude mcp get youtube` reports connected; a fresh `claude -p` with a pasted Turkish video link answers from `get_transcript`. Parse the other two config files; mark them "untested in the app" in `HANDOVER.md`.
 - [ ] **Step 5:** Write the docs with the handoff skill's templates; `CLAUDE.md` is only `@AGENTS.md`. Run `uv run pytest` and `uv run pytest -m live`. Commit `Connect agents and add docs`.
