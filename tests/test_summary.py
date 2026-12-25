@@ -71,3 +71,29 @@ def test_empty_answer_is_an_error(gemini, answer):
     gemini.answer = answer
     with pytest.raises(YouTubeError, match="empty"):
         summary.watch(VIDEO)
+
+
+def test_client_stays_open_during_the_request(gemini, monkeypatch):
+    """The real client closes its connection when it is garbage collected."""
+
+    class Client:
+        def __init__(self, **kwargs):
+            self.state = SimpleNamespace(open=True)
+
+            def create(**request):
+                assert connection.open, "client has been closed"
+                return SimpleNamespace(output_text="ok")
+
+            connection = self.state
+            self.interactions = SimpleNamespace(create=create)
+
+        def __del__(self):
+            self.state.open = False
+
+    monkeypatch.setattr(summary.genai, "Client", Client)
+    assert summary.watch(VIDEO) == "ok"
+
+
+def test_google_is_asked_not_to_store_the_request(gemini):
+    summary.watch(VIDEO)
+    assert gemini.request["store"] is False

@@ -31,9 +31,11 @@ def watch(video: Video, focus: str | None = None, language: str | None = None) -
     if focus:
         prompt += f"\n\nAnswer this first and in more detail: {focus}"
     try:
-        interaction = genai.Client(api_key=key).interactions.create(
+        client = genai.Client(api_key=key)  # keep the name: an unnamed client is closed before the request is sent
+        interaction = client.interactions.create(
             model=os.environ.get("YOUTUBE_MCP_GEMINI_MODEL") or DEFAULT_MODEL,
             input=[{"type": "text", "text": prompt}, {"type": "video", "uri": video.url}],
+            store=False,
             timeout=_TIMEOUT,
         )
     except Exception as e:  # the SDK raises several unrelated error families
