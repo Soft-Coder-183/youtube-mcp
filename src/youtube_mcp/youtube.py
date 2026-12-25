@@ -235,7 +235,8 @@ def playlist_videos(playlist: str, limit: int = 10, start: int = 1) -> list[Vide
 
 def comments(video_id: str, limit: int = 20) -> list[dict]:
     """The top comments, without the replies to them."""
-    asked = {"max_comments": [f"{limit},{limit},0,0"], "comment_sort": ["top"]}
+    # In all, top-level, replies, replies per comment. One string "5,5,0,0" is silently read as no limit.
+    asked = {"max_comments": [str(limit), str(limit), "0", "0"], "comment_sort": ["top"]}
     try:
         info = extract(
             watch_url(video_id), getcomments=True, extractor_args={"youtube": {**asked, "player_client": ["android_vr"]}}

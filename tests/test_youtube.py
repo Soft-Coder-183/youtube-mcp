@@ -219,3 +219,10 @@ def test_frame_does_not_use_the_fast_client(monkeypatch):
     with pytest.raises(YouTubeError, match="no picture"):
         youtube.frame(Video(id="a" * 11, title="A", channel="", url="u", duration=125), 5)
     assert calls == ["full"]
+
+
+def test_comment_limit_is_passed_as_yt_dlp_expects(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(youtube, "extract", lambda url, **k: seen.update(k) or {"comments": []})
+    youtube.comments("a" * 11, 5)
+    assert seen["extractor_args"]["youtube"]["max_comments"] == ["5", "5", "0", "0"]

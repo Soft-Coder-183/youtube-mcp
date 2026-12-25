@@ -1,8 +1,10 @@
 """Real requests. Run with: uv run pytest -m live"""
 
+import os
+
 import pytest
 
-from youtube_mcp import captions, youtube
+from youtube_mcp import captions, summary, youtube
 
 pytestmark = pytest.mark.live
 
@@ -54,3 +56,8 @@ def test_comments():
 def test_playlist():
     videos = youtube.playlist_videos("PLAqhIrjkxbuWI23v9cThsA9GvCAUhRvKZ", 2, 2)
     assert [v.id for v in videos] == ["PaCmpygFfXo", "TCH_1BHY58I"]
+
+
+@pytest.mark.skipif(not os.environ.get("GEMINI_API_KEY"), reason="needs GEMINI_API_KEY")
+def test_summary():
+    assert len(summary.watch(youtube.get_video("WU17GTavW6Y"), language="Turkish")) > 200

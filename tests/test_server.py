@@ -1,10 +1,12 @@
 import asyncio
+import re
+from pathlib import Path
 
 import pytest
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
 
-from youtube_mcp import captions, server, youtube
+from youtube_mcp import captions, server, summary, youtube
 from youtube_mcp.errors import RateLimited, YouTubeError
 from youtube_mcp.models import Chapter, Segment, Track, Video
 
@@ -232,3 +234,39 @@ def test_frame_is_an_image(monkeypatch):
     monkeypatch.setattr(youtube, "frame", lambda video, seconds, width: b"\xff\xd8picture")
     content = call("get_video_frame", video="x", time="1:05").content[0]
     assert content.type == "image" and content.mime_type == "image/jpeg"
+
+
+def test_summary_tool(monkeypatch):
+    monkeypatch.setattr(summary, "watch", lambda video, focus, language: f"about {focus} in {language}")
+    out = text("get_summary", video="x", focus="slides", language="Turkish")
+    assert "My talk" in out and out.endswith("about slides in Turkish")
+
+
+def tool_names():
+    async def run():
+        async with Client(server.mcp) as client:
+            return {t.name: t.description for t in await client.list_tools()}
+
+    return asyncio.run(run())
+
+
+def test_all_tools_are_there_and_described():
+    tools = tool_names()
+    assert set(tools) == {
+        "get_transcript", "get_summary", "search_transcript", "get_playlist_transcripts",
+        "search_videos", "search_channel_transcripts", "get_channel_videos", "get_channel_info",
+        "get_video_info", "get_video_chapters", "get_comments", "get_video_frame",
+        "get_available_subtitles", "get_raw_subtitles",
+    }  # fmt: skip
+    assert all(tools.values())
+
+
+def test_instructions_explain_both_ways_to_summarize():
+    assert "youtube-summarizer" in server.mcp.instructions and "get_summary" in server.mcp.instructions
+
+
+def test_summarizer_agent_uses_only_tools_that_exist():
+    agent = Path(__file__).parents[1].joinpath("agents", "youtube-summarizer.md").read_text("utf8")
+    allowed = re.search(r"^tools: (.+)$", agent, re.M)[1].split(", ")
+    assert allowed and {t.removeprefix("mcp__youtube__") for t in allowed} <= set(tool_names())
+    assert all(t.startswith("mcp__youtube__") for t in allowed)
