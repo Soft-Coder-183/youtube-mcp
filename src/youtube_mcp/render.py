@@ -1,4 +1,6 @@
-"""Text work only: chapters, paragraphs, timestamps and parts."""
+"""Text work only: chapters, paragraphs, timestamps, parts and search."""
+
+from bisect import bisect_right
 
 from .errors import YouTubeError
 from .models import Chapter, Segment
@@ -58,3 +60,32 @@ def page(text: str, cursor: int = 0, limit: int = MAX_CHARS) -> tuple[str, int |
             end = cut + len(separator)
             return window[:end], cursor + end
     return window, cursor + limit
+
+
+def fold(text: str) -> str:
+    """Ignore case for search. All four Turkish and Latin forms of i count as the same letter."""
+    return " ".join(text.replace("İ", "i").replace("I", "i").replace("ı", "i").casefold().split())
+
+
+def find(segments: list[Segment], query: str, context: int = 2) -> list[Segment]:
+    """Passages that contain the query, also when it runs over several segments. `start` is the time of the match."""
+    wanted = fold(query)
+    if not wanted:
+        raise YouTubeError("The search text is empty.")
+    texts = [fold(s.text) for s in segments]
+    starts, position = [], 0
+    for text in texts:
+        starts.append(position)
+        position += len(text) + 1
+    whole = " ".join(texts)
+    hits, shown, at = [], 0, whole.find(wanted)
+    while at != -1:
+        first = bisect_right(starts, at) - 1
+        last = bisect_right(starts, at + len(wanted) - 1) - 1
+        if first >= shown:
+            end = min(last + context + 1, len(segments))
+            passage = segments[max(first - context, shown) : end]
+            hits.append(Segment(segments[first].start, " ".join(s.text for s in passage)))
+            shown = end
+        at = whole.find(wanted, at + 1)
+    return hits

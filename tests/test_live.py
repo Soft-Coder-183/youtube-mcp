@@ -23,3 +23,21 @@ def test_turkish_video_is_read_in_turkish():
     video = youtube.get_video("WU17GTavW6Y")
     track, segments = captions.get_segments(video)
     assert track.lang == "tr" and segments
+
+
+def test_search_and_date_filter():
+    assert len(youtube.search("claude code", 3)) == 3
+    assert youtube.search("claude code", 3, "week")
+
+
+def test_popular_differs_from_newest():
+    newest, _ = youtube.channel_videos("@AndrejKarpathy", 5, "date")
+    popular, _ = youtube.channel_videos("@AndrejKarpathy", 5, "popular")
+    assert [v.id for v in newest] != [v.id for v in popular]
+    assert popular[0].views >= popular[-1].views
+    assert newest[0].upload_date
+
+
+def test_channel_info():
+    info = youtube.channel_info("@AndrejKarpathy")
+    assert info["name"] and info["subscribers"] > 100_000

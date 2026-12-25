@@ -3,7 +3,9 @@
 import logging
 import re
 import time
-from urllib.parse import parse_qs, urlparse
+from datetime import UTC, datetime
+from typing import Literal
+from urllib.parse import parse_qs, urlencode, urlparse
 
 import yt_dlp
 
@@ -114,6 +116,10 @@ def watch_url(video_id: str) -> str:
 def to_video(info: dict) -> Video:
     """Build a Video from full metadata or from a short list entry."""
     date = info.get("upload_date")
+    if date:
+        date = f"{date[:4]}-{date[4:6]}-{date[6:]}"
+    elif info.get("timestamp"):  # lists only say "3 weeks ago"
+        date = f"~{datetime.fromtimestamp(info['timestamp'], UTC):%Y-%m-%d}"
     return Video(
         id=info["id"],
         title=info.get("title") or "(no title)",
@@ -122,7 +128,7 @@ def to_video(info: dict) -> Video:
         duration=info.get("duration"),
         views=info.get("view_count"),
         likes=info.get("like_count"),
-        upload_date=f"{date[:4]}-{date[4:6]}-{date[6:]}" if date else None,
+        upload_date=date,
         description=info.get("description"),
         tags=info.get("tags") or [],
         chapters=[
@@ -143,3 +149,67 @@ def get_video(value: str) -> Video:
     video = to_video(extract_video(watch_url(video_id)))
     _videos[video_id] = (time.monotonic(), video)
     return video
+
+
+Uploaded = Literal["hour", "today", "week", "month", "year"]
+_UPLOADED = {"hour": "EgIIAQ==", "today": "EgIIAg==", "week": "EgIIAw==", "month": "EgIIBA==", "year": "EgIIBQ=="}
+_POPULAR_POOL = 200
+
+
+def _list(url: str, limit: int) -> list[Video]:
+    """The first videos of any list page, without opening each one."""
+    info = extract(
+        url,
+        noplaylist=False,
+        extract_flat=True,
+        playlistend=limit,
+        extractor_args={"youtubetab": {"approximate_date": [""]}},
+    )
+    return [to_video(e) for e in info.get("entries") or [] if e and _VIDEO_ID.fullmatch(e.get("id") or "")]
+
+
+def search(query: str, limit: int = 10, uploaded: Uploaded | None = None) -> list[Video]:
+    if not uploaded:
+        return _list(f"ytsearch{limit}:{query}", limit)
+    params = urlencode({"search_query": query, "sp": _UPLOADED[uploaded]})
+    # The results page mixes in channels and playlists, so read more than needed.
+    return _list(f"https://www.youtube.com/results?{params}", limit * 2)[:limit]
+
+
+def channel_videos(channel: str, limit: int = 20, sort: Literal["date", "popular"] = "date") -> tuple[list[Video], int]:
+    """Videos of a channel, and how many were considered.
+
+    YouTube ignores the old address for sorting by popularity, so the sorting happens here over the recent videos.
+    """
+    videos = _list(f"{channel_url(channel)}/videos", _POPULAR_POOL if sort == "popular" else limit)
+    considered = len(videos)
+    if sort == "popular":
+        videos.sort(key=lambda v: v.views or 0, reverse=True)
+    return videos[:limit], considered
+
+
+def channel_info(channel: str) -> dict:
+    url = channel_url(channel)
+    options = {"noplaylist": False, "extract_flat": True, "playlistend": 1}
+    try:
+        info = extract(f"{url}/videos", **options)
+    except RateLimited:
+        raise
+    except YouTubeError:  # a channel with only shorts or streams has no videos tab
+        info = extract(url, **options)
+    subscribers = info.get("channel_follower_count")
+    if subscribers is None:  # yt-dlp no longer finds it on channel pages (2026-12-25), video pages still have it
+        for entry in info.get("entries") or []:
+            if _VIDEO_ID.fullmatch(entry.get("id") or ""):
+                try:
+                    subscribers = extract_video(watch_url(entry["id"])).get("channel_follower_count")
+                except YouTubeError:
+                    pass
+                break
+    return {
+        "name": info.get("channel") or info.get("title") or "",
+        "id": info.get("channel_id"),
+        "url": info.get("channel_url") or url,
+        "subscribers": subscribers,
+        "description": (info.get("description") or "").strip(),
+    }

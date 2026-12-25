@@ -4,7 +4,7 @@ import pytest
 
 from youtube_mcp.errors import YouTubeError
 from youtube_mcp.models import Chapter, Segment
-from youtube_mcp.render import clock, in_chapter, page, transcript
+from youtube_mcp.render import clock, find, in_chapter, page, transcript
 
 SEGS = [Segment(0, "hello"), Segment(5, "world."), Segment(65, "second part")]
 
@@ -72,3 +72,31 @@ def test_unbroken_text_still_pages():
 def test_page_cursor_out_of_range(cursor):
     with pytest.raises(YouTubeError):
         page("abc", cursor)
+
+
+@pytest.mark.parametrize("query,text", [
+    ("yapay zeka", "YAPAY ZEKA nedir"), ("ısı", "ISI transferi"), ("istanbul", "İSTANBUL"), ("Pricing", "pricing is key"),
+])
+def test_find_ignores_case_including_turkish(query, text):
+    assert find([Segment(3, text)], query)
+
+
+def test_find_matches_across_segments():
+    hits = find([Segment(0, "machine"), Segment(2, "learning is fun")], "machine learning")
+    assert len(hits) == 1 and hits[0].start == 0
+
+
+def test_find_points_at_the_match_and_shows_context():
+    segs = [Segment(i, f"s{i}") for i in range(10)]
+    assert find(segs, "s5", context=1) == [Segment(5, "s4 s5 s6")]
+
+
+def test_find_does_not_repeat_a_passage_already_shown():
+    segs = [Segment(i, "ai") for i in range(6)]
+    assert [h.start for h in find(segs, "ai", context=2)] == [0, 3]
+
+
+def test_find_nothing():
+    assert find([Segment(0, "hello")], "bye") == []
+    with pytest.raises(YouTubeError):
+        find([Segment(0, "hello")], "  ")

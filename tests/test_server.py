@@ -5,7 +5,7 @@ from fastmcp import Client
 from fastmcp.exceptions import ToolError
 
 from youtube_mcp import captions, server, youtube
-from youtube_mcp.errors import YouTubeError
+from youtube_mcp.errors import RateLimited, YouTubeError
 from youtube_mcp.models import Chapter, Segment, Track, Video
 
 VIDEO = Video(
@@ -98,3 +98,77 @@ def test_available_subtitles_leave_out_translations():
 def test_raw_subtitles(monkeypatch):
     monkeypatch.setattr(captions, "download", lambda video, track, fmt: f"{fmt} {track.key}")
     assert text("get_raw_subtitles", video="x", lang="de", format="vtt") == "vtt de"
+
+
+def listed(letter, **more):
+    return Video(id=letter * 11, title=f"Video {letter}", channel="Ada", url=youtube.watch_url(letter * 11), **more)
+
+
+def test_search_videos(monkeypatch):
+    monkeypatch.setattr(youtube, "search", lambda q, n, u: [listed("a", duration=65, views=1000)])
+    out = text("search_videos", query="x")
+    for part in ("Video a", "Ada", "1:05", "1,000", "watch?v=aaaaaaaaaaa"):
+        assert part in out
+
+
+def test_search_without_results(monkeypatch):
+    monkeypatch.setattr(youtube, "search", lambda q, n, u: [])
+    assert "No videos found" in text("search_videos", query="x")
+
+
+def test_popular_says_how_many_were_considered(monkeypatch):
+    monkeypatch.setattr(youtube, "channel_videos", lambda c, n, s: ([listed("a")], 200))
+    assert "200" in text("get_channel_videos", channel="@x", sort="popular")
+
+
+def test_search_transcript():
+    out = text("search_transcript", video="x", query="SECOND")
+    assert "second part" in out and "1:05" in out and "watch?v=dQw4w9WgXcQ&t=65s" in out
+
+
+def test_search_transcript_without_a_match():
+    assert "No match" in text("search_transcript", video="x", query="zebra")
+
+
+@pytest.fixture
+def three_videos(monkeypatch):
+    videos = {v.id: v for v in (listed("a"), listed("b"), listed("c"))}
+    monkeypatch.setattr(youtube, "channel_videos", lambda c, n, s: (list(videos.values()), 3))
+    monkeypatch.setattr(youtube, "get_video", lambda value: videos[value])
+
+
+def test_channel_search_reports_unread_videos(monkeypatch, three_videos):
+    def segments(video, lang=None):
+        if video.title == "Video b":
+            raise YouTubeError("This video has no captions.")
+        return Track("en", "auto", "en-orig"), [Segment(7.5, f"pricing in {video.title}")]
+
+    monkeypatch.setattr(captions, "get_segments", segments)
+    out = text("search_channel_transcripts", channel="@x", query="pricing")
+    assert "pricing in Video a" in out and "pricing in Video c" in out
+    assert "watch?v=aaaaaaaaaaa&t=7s" in out
+    assert "Video b: This video has no captions." in out
+
+
+def test_channel_search_fails_when_nothing_could_be_read(monkeypatch, three_videos):
+    def segments(video, lang=None):
+        raise YouTubeError("This video has no captions.")
+
+    monkeypatch.setattr(captions, "get_segments", segments)
+    with pytest.raises(ToolError, match="no captions"):
+        call("search_channel_transcripts", channel="@x", query="pricing")
+
+
+def test_channel_search_stops_asking_after_a_rate_limit(monkeypatch):
+    videos = [listed(c) for c in "abcdefghijklmnopqrst"]
+    monkeypatch.setattr(youtube, "channel_videos", lambda c, n, s: (videos, 20))
+    asked = []
+
+    def refuse(value):
+        asked.append(value)
+        raise RateLimited("Limited.")
+
+    monkeypatch.setattr(youtube, "get_video", refuse)
+    with pytest.raises(ToolError, match="Limited"):
+        call("search_channel_transcripts", channel="@x", query="pricing", max_videos=20)
+    assert len(asked) <= 4

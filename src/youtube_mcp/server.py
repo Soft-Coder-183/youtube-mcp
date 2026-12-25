@@ -1,6 +1,8 @@
 """The MCP server: thin tools over the other modules."""
 
 import functools
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from typing import Annotated, Literal
 
 from fastmcp import FastMCP
@@ -8,8 +10,8 @@ from fastmcp.exceptions import ToolError
 from pydantic import Field
 
 from . import captions, render, youtube
-from .errors import YouTubeError
-from .models import Track, Video
+from .errors import RateLimited, YouTubeError
+from .models import Segment, Track, Video
 from .render import MAX_CHARS, clock
 
 mcp = FastMCP("YouTube")
@@ -18,6 +20,8 @@ VideoArg = Annotated[str, Field(description="YouTube link of any form, or the 11
 LangArg = Annotated[
     str | None, Field(description="Language code such as 'en' or 'tr'. Leave empty for the language spoken in the video")
 ]
+ChannelArg = Annotated[str, Field(description="Channel @handle, link or channel ID")]
+PhraseArg = Annotated[str, Field(description="Exact word or phrase, in the language of the video. Case is ignored")]
 CursorArg = Annotated[int, Field(description="Where to continue; the previous part names the value", ge=0)]
 
 
@@ -131,6 +135,119 @@ def get_raw_subtitles(
 ) -> str:
     """Get the subtitle file itself (SRT or VTT) with all its timing. To read a video, use get_transcript instead."""
     return _part(captions.get_raw(youtube.get_video(video), lang, format), cursor, MAX_CHARS)
+
+
+def _video_list(videos: list[Video]) -> str:
+    lines = []
+    for n, v in enumerate(videos, 1):
+        facts = [
+            v.channel,
+            clock(v.duration) if v.duration else "",
+            f"{v.views:,} views" if v.views is not None else "",
+            v.upload_date or "",
+        ]
+        lines.append(f"{n}. {v.title}\n   {' | '.join(f for f in facts if f)}\n   {v.url}")
+    return "\n".join(lines) or "No videos found."
+
+
+def _matches(video: Video, hits: list[Segment]) -> str:
+    return "\n".join(f"- [{clock(h.start)}] {h.text}\n  {video.url}&t={int(h.start)}s" for h in hits)
+
+
+@tool
+def search_videos(
+    query: str,
+    limit: Annotated[int, Field(ge=1, le=50)] = 10,
+    uploaded: Annotated[youtube.Uploaded | None, Field(description="Only videos uploaded within this time")] = None,
+) -> str:
+    """Search YouTube for videos on a topic. Read the useful ones with get_transcript."""
+    return _video_list(youtube.search(query, limit, uploaded))
+
+
+@tool
+def get_channel_videos(
+    channel: ChannelArg,
+    limit: Annotated[int, Field(ge=1, le=100)] = 20,
+    sort: Annotated[Literal["date", "popular"], Field(description="Newest first, or most viewed first")] = "date",
+) -> str:
+    """List a channel's videos. Shorts and live streams are not included."""
+    videos, considered = youtube.channel_videos(channel, limit, sort)
+    note = f"Most viewed among the {considered} newest videos:\n\n" if sort == "popular" and videos else ""
+    return note + _video_list(videos)
+
+
+@tool
+def get_channel_info(channel: ChannelArg) -> str:
+    """Get a channel's name, subscriber count and description."""
+    info = youtube.channel_info(channel)
+    subscribers = f"{info['subscribers']:,}" if info["subscribers"] is not None else "unknown"
+    return f"# {info['name']}\n\nSubscribers: {subscribers}\nID: {info['id']}\n{info['url']}\n\n{info['description']}"
+
+
+@tool
+def search_transcript(video: VideoArg, query: PhraseArg, lang: LangArg = None) -> str:
+    """Find where something is said in one video. Returns the passages with times and links to the moment."""
+    v = youtube.get_video(video)
+    track, segments = captions.get_segments(v, lang)
+    hits = render.find(segments, query)
+    if not hits:
+        return f"{_header(v, track)}\n\nNo match for {query!r}. The words must match exactly, so try a shorter or other form."
+    more = f"\n\n{len(hits) - 30} more matches are not shown." if len(hits) > 30 else ""
+    return f"{_header(v, track)}\n\n{_matches(v, hits[:30])}{more}"
+
+
+def _read_all(videos: list[Video], lang: str | None = None) -> list[tuple[Video, Track, list[Segment]] | YouTubeError]:
+    """Read several videos. A failure takes the video's place. After a rate limit the rest is not asked for."""
+    limited = threading.Event()
+
+    def read(video: Video):
+        if limited.is_set():
+            return RateLimited("Skipped because YouTube is limiting requests.")
+        try:
+            full = youtube.get_video(video.id)
+            return full, *captions.get_segments(full, lang)
+        except RateLimited as e:
+            limited.set()
+            return e
+        except YouTubeError as e:
+            return e
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        return list(pool.map(read, videos))
+
+
+def _unread(videos: list[Video], results: list) -> str:
+    failed = [f"- {v.title}: {r}" for v, r in zip(videos, results, strict=True) if isinstance(r, YouTubeError)]
+    return "\n\nNot read:\n" + "\n".join(failed) if failed else ""
+
+
+@tool
+def search_channel_transcripts(
+    channel: ChannelArg,
+    query: PhraseArg,
+    max_videos: Annotated[int, Field(description="How many of the newest videos to read", ge=1, le=50)] = 10,
+) -> str:
+    """Find what a channel has said about something, across its newest videos. Slower the more videos it reads."""
+    videos, _ = youtube.channel_videos(channel, max_videos, "date")
+    if not videos:
+        raise YouTubeError("This channel has no videos.")
+    results = _read_all(videos)
+    unread = _unread(videos, results)
+    read = [r for r in results if not isinstance(r, YouTubeError)]
+    if not read:
+        raise YouTubeError(f"None of the {len(videos)} videos could be read.{unread}")
+    sections, room = [], 20
+    for video, _, segments in read:
+        hits = render.find(segments, query)
+        shown = hits[: min(3, room)]
+        room -= len(shown)
+        if shown:
+            more = f" ({len(hits)} matches, first {len(shown)} shown)" if len(hits) > len(shown) else ""
+            sections.append(f"## {video.title}{more}\n\n{_matches(video, shown)}")
+        elif hits:
+            sections.append(f"## {video.title} ({len(hits)} matches, see search_transcript)\n\n{video.url}")
+    found = "\n\n".join(sections) or f"No match for {query!r}. The words must match exactly, so try a shorter or other form."
+    return f"Read {len(read)} of the {len(videos)} newest videos.\n\n{found}{unread}"
 
 
 def main() -> None:
