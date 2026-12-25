@@ -383,6 +383,7 @@ def get_summary(
     ] = None,
 ) -> str:
     """Let Gemini watch the video, picture and sound, and summarize it. Can take a few minutes. Public videos only.
+    If it says Gemini is still watching, call it again with the same arguments.
 
     Use it when a video has no captions or when the screen matters. If reading the transcript is enough, a subagent with
     get_transcript is cheaper. Needs GEMINI_API_KEY.

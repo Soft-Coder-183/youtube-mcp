@@ -34,7 +34,7 @@ agent -> stdio -> server.py -> youtube.py, captions.py -> yt-dlp -> YouTube
 ## Build and test
 
 - `tests/test_live.py` uses real videos. If one fails, check first whether the video still exists.
-- The Gemini tests use a stand-in. The real endpoint was reached only with an invalid key (2026-12-25).
+- The Gemini tests use a stand-in; `pytest -m live` asks the real one when `GEMINI_API_KEY` is set.
 
 ## Rules
 
@@ -50,6 +50,9 @@ Rules, commands and commit/version practice are in `AGENTS.md`; not repeated her
   (2026-12-25), so keep `COMMENT_SCAN` low and space out live tests.
 - **Subscriber count** is missing on channel pages in yt-dlp 2026.12.12; it is read from the channel's first video.
 - **Popular order:** YouTube ignores `sort=p`, so the 200 newest videos are sorted here.
+- **Gemini's speed varies:** a 30 minute video took 73 s once and over 170 s another time, a 19 second one 49 s. A call waits
+  160 s, then the request goes on in a thread and the next call with the same arguments picks it up. Answers are kept until
+  the server closes.
 - **Gemini client** closes when garbage collected: keep it in a variable during the request.
 - **Start takes about 8 s**, mostly importing FastMCP, and about 20 s the first time.
   A `youtube-summarizer` started in the first seconds of a Claude Code session is refused ("zero tools"); asking again works.
@@ -64,4 +67,4 @@ Rules, commands and commit/version practice are in `AGENTS.md`; not repeated her
 - Codex: configured on 2026-12-25, but no Codex program was found on this computer.
 - Antigravity: its CLI `agy` lists the server and its agent tried to call it (2026-12-25). The call itself waits for the user's
   permission in the app, so a complete run is untested.
-- `get_summary`: untested with a real key.
+- `get_summary`: worked with a real key on 2026-12-25; its "still watching" path is tested only with a stand-in.

@@ -1,3 +1,4 @@
+import threading
 from types import SimpleNamespace
 
 import pytest
@@ -22,6 +23,7 @@ def gemini(monkeypatch):
             raise state.answer
         return SimpleNamespace(output_text=state.answer)
 
+    summary._jobs.clear()
     monkeypatch.setenv("GEMINI_API_KEY", KEY)
     monkeypatch.delenv("YOUTUBE_MCP_GEMINI_MODEL", raising=False)
     monkeypatch.setattr(genai, "Client", lambda **k: SimpleNamespace(interactions=SimpleNamespace(create=create)))
@@ -91,6 +93,7 @@ def test_client_stays_open_during_the_request(gemini, monkeypatch):
         def __del__(self):
             self.state.open = False
 
+    summary._jobs.clear()
     monkeypatch.setattr(genai, "Client", Client)
     assert summary.watch(VIDEO) == "ok"
 
@@ -98,3 +101,35 @@ def test_client_stays_open_during_the_request(gemini, monkeypatch):
 def test_google_is_asked_not_to_store_the_request(gemini):
     summary.watch(VIDEO)
     assert gemini.request["store"] is False
+
+
+def test_slow_summary_is_picked_up_by_the_next_call(gemini, monkeypatch):
+    done, requests = threading.Event(), []
+
+    def create(**request):
+        requests.append(request)
+        done.wait(5)
+        return SimpleNamespace(output_text="Late summary.")
+
+    monkeypatch.setattr(genai, "Client", lambda **k: SimpleNamespace(interactions=SimpleNamespace(create=create)))
+    monkeypatch.setattr(summary, "_WAIT", 0.05)
+    with pytest.raises(YouTubeError, match="still watching.*same arguments"):
+        summary.watch(VIDEO, language="Turkish")
+    done.set()
+    monkeypatch.setattr(summary, "_WAIT", 5)
+    assert summary.watch(VIDEO, language="Turkish") == "Late summary."
+    assert len(requests) == 1
+
+
+def test_another_question_is_another_request(gemini):
+    summary.watch(VIDEO)
+    gemini.answer = "About pricing."
+    assert summary.watch(VIDEO, focus="pricing") == "About pricing."
+
+
+def test_a_failed_summary_can_be_asked_again(gemini):
+    gemini.answer = RuntimeError("503 busy")
+    with pytest.raises(YouTubeError, match="503"):
+        summary.watch(VIDEO)
+    gemini.answer = "A summary."
+    assert summary.watch(VIDEO) == "A summary."
