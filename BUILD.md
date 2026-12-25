@@ -1,5 +1,8 @@
 # Build and connect
 
+This is the setup from a copy of the code, for working on it. To only use the server, take the one command in
+[README.md](README.md#install).
+
 Needs [uv](https://docs.astral.sh/uv/) and, for `get_video_frame`, ffmpeg on PATH.
 
 ```powershell

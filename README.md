@@ -17,7 +17,34 @@ Paste a YouTube link into the chat, or ask for research on a topic: the agent se
 - Two ways to summarize: the `youtube-summarizer` subagent reads the transcript (no key), or Gemini watches the video
   (`get_summary`).
 
-Install and connect: [BUILD.md](BUILD.md). Built from ideas and code of two MIT licensed projects:
+## Install
+
+Needs [uv](https://docs.astral.sh/uv/getting-started/installation/) and git. For Claude Code, one command:
+
+```
+claude mcp add --scope user youtube -- uvx --from git+https://github.com/Soft-Coder-183/youtube-mcp youtube-mcp
+```
+
+For agents that are set up with a JSON file, such as Antigravity:
+
+```json
+{"mcpServers": {"youtube": {"command": "uvx", "args": ["--from", "git+https://github.com/Soft-Coder-183/youtube-mcp", "youtube-mcp"]}}}
+```
+
+Then restart the agent and paste a YouTube link. The first start downloads the server and can take a minute; if the agent
+gives up waiting, restart it once more. Tested on Windows; macOS and Linux should work the same but are untested.
+
+- **No API key** is needed, except your own Gemini key for `get_summary`.
+- **ffmpeg** on PATH is needed only for `get_video_frame`.
+- **Update**, for example when videos stop opening (close the agents first):
+
+  ```
+  uvx --refresh --from git+https://github.com/Soft-Coder-183/youtube-mcp yt-dlp --version
+  ```
+
+The Claude Code subagent, the Gemini key, Codex, and working on the code: [BUILD.md](BUILD.md).
+
+Built from ideas and code of two MIT licensed projects:
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 License: [MIT](LICENSE).

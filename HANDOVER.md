@@ -54,6 +54,8 @@ Rules, commands and commit/version practice are in `AGENTS.md`; not repeated her
 - **Start takes about 8 s**, mostly importing FastMCP, and about 20 s the first time.
   A `youtube-summarizer` started in the first seconds of a Claude Code session is refused ("zero tools"); asking again works.
 - **`-I` in the start command** keeps Python from importing files that happen to lie in the agent's folder.
+- **Two ways to install:** others run it with `uvx` straight from GitHub (README), so whatever is pushed to `main` is what they
+  get. The owner's agents run this folder's `.venv`. The first `uvx` start took 39 s on 2026-12-25, later ones about 7 s.
 - `uv sync` can fail while an agent holds files in `.venv` open. Close the agents first.
 - The start command holds the full path of this folder: connect again after moving it.
 
