@@ -19,3 +19,5 @@ Paste a YouTube link into the chat, or ask for research on a topic: the agent se
 
 Install and connect: [BUILD.md](BUILD.md). Built from ideas and code of two MIT licensed projects:
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+License: [MIT](LICENSE).
