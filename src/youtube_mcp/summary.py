@@ -2,8 +2,6 @@
 
 import os
 
-from google import genai
-
 from .errors import YouTubeError
 from .models import Video
 
@@ -30,6 +28,8 @@ def watch(video: Video, focus: str | None = None, language: str | None = None) -
     prompt = _PROMPT.format(language=language or "the language spoken in the video")
     if focus:
         prompt += f"\n\nAnswer this first and in more detail: {focus}"
+    from google import genai  # slow to load, so not at server start
+
     try:
         client = genai.Client(api_key=key)  # keep the name: an unnamed client is closed before the request is sent
         interaction = client.interactions.create(

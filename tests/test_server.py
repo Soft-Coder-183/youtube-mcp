@@ -1,5 +1,7 @@
 import asyncio
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -270,3 +272,9 @@ def test_summarizer_agent_uses_only_tools_that_exist():
     allowed = re.search(r"^tools: (.+)$", agent, re.M)[1].split(", ")
     assert allowed and {t.removeprefix("mcp__youtube__") for t in allowed} <= set(tool_names())
     assert all(t.startswith("mcp__youtube__") for t in allowed)
+
+
+def test_start_does_not_load_the_slow_libraries():
+    """Agents give a server limited time to start. These two cost about 3 s and are only needed by tool calls."""
+    code = "import sys, youtube_mcp.server; print([m for m in ('yt_dlp', 'google.genai') if m in sys.modules])"
+    assert subprocess.run([sys.executable, "-c", code], capture_output=True, text=True).stdout.strip() == "[]"

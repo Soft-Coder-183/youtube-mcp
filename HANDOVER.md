@@ -1,0 +1,58 @@
+# YouTube MCP: Handover
+
+A local MCP server that lets the owner's agents read YouTube. This document lets an agent pick the project up without the
+earlier conversations.
+
+- **Owner:** Eren; converses in Turkish, project language is English
+- **Repo:** local only, no remote
+- **Status:** 0.1.0, unreleased (2026-12-25)
+
+## Architecture
+
+```
+agent -> stdio -> server.py -> youtube.py, captions.py -> yt-dlp -> YouTube
+                            -> summary.py -> Gemini (watches the video)
+```
+
+- **Stack:** Python 3.12, FastMCP 4, yt-dlp, google-genai (Interactions API), ffmpeg for frames
+- **Key decisions:** one server instead of two, because agents choose badly between overlapping tools. Ported from
+  yt-mcp-server and transcriptor-mcp instead of proxying them. Design: `docs/superpowers/specs/`.
+- **Two ways to summarize:** an MCP server cannot start a subagent, so the first way is an agent file plus the server's
+  instructions. The second is the tool `get_summary`.
+
+## Captions
+
+- With no `lang`: manual track in the spoken language, else the automatic one. `<lang>-orig` marks the automatic track of the
+  spoken language; all other automatic tracks are machine translations and are never used.
+- Cache: `~/.youtube-mcp/cache`, one JSON per track, never expires. File names hold the video ID in hex, because Windows
+  ignores case and video IDs do not. Safe to delete.
+- After a 429 no captions are asked for during 10, 20, 40, then 60 minutes. The state is per process, so two agents do not
+  share it.
+
+## Build and test
+
+- `tests/test_live.py` uses real videos. If one fails, check first whether the video still exists.
+- The Gemini tests use a stand-in. The real endpoint was reached only with an invalid key (2026-12-25).
+
+## Rules
+
+Rules, commands and commit/version practice are in `AGENTS.md`; not repeated here.
+
+## Environment and pitfalls
+
+- **Quick client:** yt-dlp's `android_vr` client gives captions and metadata in 1.5 s against 6 s for the default ones. Its
+  stream addresses answer 403, so frames use the default clients.
+- **max_comments** must be a list of four strings. One string `"5,5,0,0"` is silently read as no limit.
+- **Subscriber count** is missing on channel pages in yt-dlp 2026.12.12; it is read from the channel's first video.
+- **Popular order:** YouTube ignores `sort=p`, so the 200 newest videos are sorted here.
+- **Gemini client** closes when garbage collected: keep it in a variable during the request.
+- **Start takes about 8 s**, mostly importing FastMCP, and about 20 s the first time.
+  A `youtube-summarizer` started in the first seconds of a Claude Code session is refused ("zero tools"); asking again works.
+- **`-I` in the start command** keeps Python from importing files that happen to lie in the agent's folder.
+- `uv sync` can fail while an agent holds files in `.venv` open. Close the agents first.
+- The start command holds the full path of this folder: connect again after moving it.
+
+## Open work
+
+- Codex and Antigravity: configured on 2026-12-25, untested in the apps.
+- `get_summary`: untested with a real key.

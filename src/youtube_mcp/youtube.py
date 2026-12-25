@@ -9,8 +9,6 @@ from datetime import UTC, datetime
 from typing import Literal
 from urllib.parse import parse_qs, urlencode, urlparse
 
-import yt_dlp
-
 from .errors import RateLimited, YouTubeError, from_yt_dlp
 from .models import Chapter, Video
 from .render import clock
@@ -74,6 +72,8 @@ class _Logger:
 
 def extract(url: str, download: bool = False, **opts) -> dict:
     """Run yt-dlp once. Every request to YouTube goes through here."""
+    import yt_dlp  # slow to load, so not at server start
+
     options = {
         "quiet": True,
         "no_warnings": True,

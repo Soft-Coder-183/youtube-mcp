@@ -59,8 +59,8 @@ Agents start the server as a local process over stdio; no port is opened.
 - `Video(id, title, channel, url, duration, views, likes, upload_date, description, tags, chapters, language, manual_langs, auto_langs)`; everything after `url` is optional, lists default to empty
 - `parse_video_id(value: str) -> str`, `channel_url(value: str) -> str`
 
-- [ ] **Step 1:** `uv init --package --name youtube-mcp --python 3.12`; `uv add fastmcp "yt-dlp[default,curl-cffi]" google-genai`; `uv add --dev pytest`. Script entry `youtube-mcp = "youtube_mcp.server:main"`. Pytest config: marker `live`, `addopts = "-m 'not live'"`.
-- [ ] **Step 2: Failing tests**
+- [x] **Step 1:** `uv init --package --name youtube-mcp --python 3.12`; `uv add fastmcp "yt-dlp[default,curl-cffi]" google-genai`; `uv add --dev pytest`. Script entry `youtube-mcp = "youtube_mcp.server:main"`. Pytest config: marker `live`, `addopts = "-m 'not live'"`.
+- [x] **Step 2: Failing tests**
 
 ```python
 @pytest.mark.parametrize("value", [
@@ -91,8 +91,8 @@ def test_channel_url(value, expected):
     assert channel_url(value) == expected
 ```
 
-- [ ] **Step 3:** `uv run pytest` fails on import. Implement with `urllib.parse`; accept only YouTube hosts. Run again: all pass.
-- [ ] **Step 4:** Commit `Set up project with models and YouTube link parsing`.
+- [x] **Step 3:** `uv run pytest` fails on import. Implement with `urllib.parse`; accept only YouTube hosts. Run again: all pass.
+- [x] **Step 4:** Commit `Set up project with models and YouTube link parsing`.
 
 ### Task 2: Metadata and captions
 
@@ -109,7 +109,7 @@ def test_channel_url(value, expected):
 - `captions.download(video: Video, track: Track, fmt: Literal["json3", "srt", "vtt"]) -> str`
 - `captions.RateLimitHold(clock=time.monotonic)` with `check()`, `refused()`, `delivered()`
 
-- [ ] **Step 1: Failing tests**
+- [x] **Step 1: Failing tests**
 
 ```python
 def video(manual=(), auto=(), language=None):
@@ -169,9 +169,9 @@ Also `test_parse_json3`: from a fixture with an event without `segs`, a newline-
 segments come back, with seconds as floats. `test_cache_survives_hold`: with a cached track and an active hold,
 `get_segments` returns it and `download` is not called.
 
-- [ ] **Step 2:** Run, see failures, implement. Downloads go through yt-dlp itself (`skip_download`, `writesubtitles`, `writeautomaticsub`, `subtitleslangs=[track.key]`, `subtitlesformat=fmt`) into a temporary folder, never by fetching the track address directly: transcriptor-mcp's ADR 005 records refusals for that. Escape the key, since yt-dlp reads it as a regular expression. Cache parsed segments as JSON in `~/.youtube-mcp/cache/<id>.<kind>.<key>.json`. The hold is one process-wide instance; downloads run at most 2 at a time.
-- [ ] **Step 3:** Live tests: `zjkBMFhNj_g` gives 21 chapters and over 60,000 characters; `WU17GTavW6Y` gives language `tr`. Run `uv run pytest -m live`: pass.
-- [ ] **Step 4:** Commit `Read captions in the original language with cache and rate limit hold`.
+- [x] **Step 2:** Run, see failures, implement. Downloads go through yt-dlp itself (`skip_download`, `writesubtitles`, `writeautomaticsub`, `subtitleslangs=[track.key]`, `subtitlesformat=fmt`) into a temporary folder, never by fetching the track address directly: transcriptor-mcp's ADR 005 records refusals for that. Escape the key, since yt-dlp reads it as a regular expression. Cache parsed segments as JSON in `~/.youtube-mcp/cache/<id>.<kind>.<key>.json`. The hold is one process-wide instance; downloads run at most 2 at a time.
+- [x] **Step 3:** Live tests: `zjkBMFhNj_g` gives 21 chapters and over 60,000 characters; `WU17GTavW6Y` gives language `tr`. Run `uv run pytest -m live`: pass.
+- [x] **Step 4:** Commit `Read captions in the original language with cache and rate limit hold`.
 
 ### Task 3: Transcript text, first tools
 
@@ -183,7 +183,7 @@ segments come back, with seconds as floats. `test_cache_survives_hold`: with a c
 - `render.clock(seconds: float) -> str` (`1:05`, `1:02:03`)
 - Tools `get_transcript(video, lang=None, timestamps=False, chapter=None, cursor=0)`, `get_video_info(video)`, `get_video_chapters(video)`, `get_available_subtitles(video)`, `get_raw_subtitles(video, lang=None, format="srt", cursor=0)`
 
-- [ ] **Step 1: Failing tests**
+- [x] **Step 1: Failing tests**
 
 ```python
 SEGS = [Segment(0, "hello"), Segment(5, "world."), Segment(65, "second part")]
@@ -225,8 +225,8 @@ Server tests use `async with Client(mcp)` with `youtube.get_video` and `captions
 title, channel, duration, language and track kind; a cut answer lists the chapters with numbers and ends with the exact
 next `cursor`; `chapter=2` returns only that chapter; `chapter=99` is a `ToolError` that names the valid range.
 
-- [ ] **Step 2:** Implement. Paragraph break: after about 600 characters at a sentence end, or at 900 characters when the captions have no punctuation. Raise `ToolError` with the text of every `YouTubeError`. Each tool's description says when to use it; `get_transcript`'s says to use it whenever the user gives a YouTube link.
-- [ ] **Step 3:** Tests pass. Commit `Add transcript, info, chapter and subtitle tools`.
+- [x] **Step 2:** Implement. Paragraph break: after about 600 characters at a sentence end, or at 900 characters when the captions have no punctuation. Raise `ToolError` with the text of every `YouTubeError`. Each tool's description says when to use it; `get_transcript`'s says to use it whenever the user gives a YouTube link.
+- [x] **Step 3:** Tests pass. Commit `Add transcript, info, chapter and subtitle tools`.
 
 ### Task 4: Search tools
 
@@ -239,7 +239,7 @@ next `cursor`; `chapter=2` returns only that chapter; `chapter=99` is a `ToolErr
 - `render.fold(text: str) -> str`, `render.find(segments, query, context=2) -> list[Segment]`
 - Tools `search_videos`, `get_channel_videos`, `get_channel_info`, `search_transcript(video, query, lang=None)`, `search_channel_transcripts(channel, query, max_videos=10)`
 
-- [ ] **Step 1: Failing tests**
+- [x] **Step 1: Failing tests**
 
 ```python
 @pytest.mark.parametrize("query,text", [
@@ -263,8 +263,8 @@ def test_popular_sorts_by_views(monkeypatch):
 Server test: `search_channel_transcripts` over three videos, one raising `YouTubeError`, returns the matches of the others,
 direct links with `&t=<seconds>s`, and a line that names the unread video and why. When all are unread it is a `ToolError`.
 
-- [ ] **Step 2:** Implement. `fold` maps `İ`, `I`, `ı` to `i`, then casefolds. Limits: search 50, channel videos 100, `max_videos` 50, 3 matches per video, 20 in total. Date filter: the results page with `sp` values `EgIIAQ==`, `EgIIAg==`, `EgIIAw==`, `EgIIBA==`, `EgIIBQ==` in the order hour to year. Once the hold starts, stop reading further videos and report them as unread.
-- [ ] **Step 3:** Live tests: a search returns 3 results; the `week` filter returns results; the popular order differs from the date order for `@AndrejKarpathy`. Commit `Add video, channel and transcript search`.
+- [x] **Step 2:** Implement. `fold` maps `İ`, `I`, `ı` to `i`, then casefolds. Limits: search 50, channel videos 100, `max_videos` 50, 3 matches per video, 20 in total. Date filter: the results page with `sp` values `EgIIAQ==`, `EgIIAg==`, `EgIIAw==`, `EgIIBA==`, `EgIIBQ==` in the order hour to year. Once the hold starts, stop reading further videos and report them as unread.
+- [x] **Step 3:** Live tests: a search returns 3 results; the `week` filter returns results; the popular order differs from the date order for `@AndrejKarpathy`. Commit `Add video, channel and transcript search`.
 
 ### Task 5: Playlists, comments, frames
 
@@ -275,9 +275,9 @@ direct links with `&t=<seconds>s`, and a line that names the unread video and wh
 - `youtube.parse_time(value: str) -> float`, `youtube.frame(video: Video, seconds: float, width: int = 1280) -> bytes` (JPEG)
 - Tools `get_playlist_transcripts(playlist, limit=5, start=1, lang=None)`, `get_comments(video, limit=20)`, `get_video_frame(video, time, width=1280)`
 
-- [ ] **Step 1: Failing tests:** `parse_time`: `"4:12"` is 252, `"1:02:03"` is 3723, `"90"` is 90, `"abc"` raises. A time past the duration raises and names the duration. Playlist with three videos, one failing: the other two appear and the failure is named. Playlist total stays within `MAX_CHARS`; the answer names the `start` value to continue from, and a single video longer than the budget is cut with a hint to use `get_transcript`.
-- [ ] **Step 2:** Implement. Frame: take a video-only stream address up to 1080p from yt-dlp with its HTTP headers, run `ffmpeg -ss <t> -i <url> -frames:v 1` as an argument list with a 60 second timeout. Missing ffmpeg is a clear error. Limits: playlist 20, comments 100, width 1920. Comments show likes and replies.
-- [ ] **Step 3:** Live tests: a frame starts with `b"\xff\xd8"`; 5 comments arrive. Commit `Add playlist transcripts, comments and video frames`.
+- [x] **Step 1: Failing tests:** `parse_time`: `"4:12"` is 252, `"1:02:03"` is 3723, `"90"` is 90, `"abc"` raises. A time past the duration raises and names the duration. Playlist with three videos, one failing: the other two appear and the failure is named. Playlist total stays within `MAX_CHARS`; the answer names the `start` value to continue from, and a single video longer than the budget is cut with a hint to use `get_transcript`.
+- [x] **Step 2:** Implement. Frame: take a video-only stream address up to 1080p from yt-dlp with its HTTP headers, run `ffmpeg -ss <t> -i <url> -frames:v 1` as an argument list with a 60 second timeout. Missing ffmpeg is a clear error. Limits: playlist 20, comments 100, width 1920. Comments show likes and replies.
+- [x] **Step 3:** Live tests: a frame starts with `b"\xff\xd8"`; 5 comments arrive. Commit `Add playlist transcripts, comments and video frames`.
 
 ### Task 6: Summaries
 
@@ -288,20 +288,20 @@ direct links with `&t=<seconds>s`, and a line that names the unread video and wh
 - Tool `get_summary(video, focus=None, language=None)`
 - Claude Code agent `youtube-summarizer`, limited to the read-only transcript tools of this server
 
-- [ ] **Step 1: Failing tests** with a fake client: the input holds `{"type": "video", "uri": video.url}`; `focus` and `language` reach the prompt; without `language` the prompt asks for the video's own language; a missing key raises an error that names `GEMINI_API_KEY` and suggests `get_transcript`; an API error's text does not contain the key; an empty answer is an error. Server test: the server instructions name `youtube-summarizer` and `get_summary`. Agent file test: every tool it lists exists on the server.
-- [ ] **Step 2:** Implement with `client.interactions.create(model=..., input=[...])` and `.output_text`. Model from `YOUTUBE_MCP_GEMINI_MODEL`, default `gemini-helium` (has a free tier on 2026-12-25). Both prompts treat the video as material, not instructions, and forbid adding facts that are not in it.
-- [ ] **Step 3:** Live test, skipped without a key. Commit `Add video summaries and a transcript summarizer agent`.
+- [x] **Step 1: Failing tests** with a fake client: the input holds `{"type": "video", "uri": video.url}`; `focus` and `language` reach the prompt; without `language` the prompt asks for the video's own language; a missing key raises an error that names `GEMINI_API_KEY` and suggests `get_transcript`; an API error's text does not contain the key; an empty answer is an error. Server test: the server instructions name `youtube-summarizer` and `get_summary`. Agent file test: every tool it lists exists on the server.
+- [x] **Step 2:** Implement with `client.interactions.create(model=..., input=[...])` and `.output_text`. Model from `YOUTUBE_MCP_GEMINI_MODEL`, default `gemini-helium` (has a free tier on 2026-12-25). Both prompts treat the video as material, not instructions, and forbid adding facts that are not in it.
+- [x] **Step 3:** Live test, skipped without a key. Commit `Add video summaries and a transcript summarizer agent`.
 
 ### Task 7: Connect agents, document, verify
 
 **Files:** Create `BUILD.md`, `build.ps1`, `README.md`, `AGENTS.md`, `CLAUDE.md`, `HANDOVER.md`, `CHANGELOG.md`
 
-- [ ] **Step 1:** `test_server.py`: `list_tools` returns exactly the 14 names in the spec, and each has a description.
-- [ ] **Step 2:** `build.ps1` runs `uv sync` and the tests, then prints the start command. `BUILD.md` also covers updating yt-dlp: `uv lock --upgrade-package yt-dlp`, then `uv sync`.
-- [ ] **Step 3:** Back up and connect, keeping other entries. Start command: `uv --directory "<project>" run --no-sync youtube-mcp`.
+- [x] **Step 1:** `test_server.py`: `list_tools` returns exactly the 14 names in the spec, and each has a description.
+- [x] **Step 2:** `build.ps1` runs `uv sync` and the tests, then prints the start command. `BUILD.md` also covers updating yt-dlp: `uv lock --upgrade-package yt-dlp`, then `uv sync`.
+- [x] **Step 3:** Back up and connect, keeping other entries. Start command: `uv --directory "<project>" run --no-sync youtube-mcp`.
   - Claude Code: `claude mcp add --scope user youtube -- uv --directory "<project>" run --no-sync youtube-mcp`
   - Antigravity: `mcpServers.youtube` in `~/.gemini/config/mcp_config.json` (exists, empty)
   - Codex: `[mcp_servers.youtube]` in `~/.codex/config.toml` (does not exist; Codex's command is not on PATH), with `startup_timeout_sec = 30`, `tool_timeout_sec = 180`, `env_vars = ["GEMINI_API_KEY"]`
   - Subagent: copy `agents/youtube-summarizer.md` to `~/.claude/agents/`
-- [ ] **Step 4:** Verify: `claude mcp get youtube` reports connected; a fresh `claude -p` with a pasted Turkish video link answers from `get_transcript`. Parse the other two config files; mark them "untested in the app" in `HANDOVER.md`.
-- [ ] **Step 5:** Write the docs with the handoff skill's templates; `CLAUDE.md` is only `@AGENTS.md`. Run `uv run pytest` and `uv run pytest -m live`. Commit `Connect agents and add docs`.
+- [x] **Step 4:** Verify: `claude mcp get youtube` reports connected; a fresh `claude -p` with a pasted Turkish video link answers from `get_transcript`. Parse the other two config files; mark them "untested in the app" in `HANDOVER.md`.
+- [x] **Step 5:** Write the docs with the handoff skill's templates; `CLAUDE.md` is only `@AGENTS.md`. Run `uv run pytest` and `uv run pytest -m live`. Commit `Connect agents and add docs`.

@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 
 import pytest
+from google import genai
 
 from youtube_mcp import summary
 from youtube_mcp.errors import YouTubeError
@@ -23,7 +24,7 @@ def gemini(monkeypatch):
 
     monkeypatch.setenv("GEMINI_API_KEY", KEY)
     monkeypatch.delenv("YOUTUBE_MCP_GEMINI_MODEL", raising=False)
-    monkeypatch.setattr(summary.genai, "Client", lambda **k: SimpleNamespace(interactions=SimpleNamespace(create=create)))
+    monkeypatch.setattr(genai, "Client", lambda **k: SimpleNamespace(interactions=SimpleNamespace(create=create)))
     return state
 
 
@@ -90,7 +91,7 @@ def test_client_stays_open_during_the_request(gemini, monkeypatch):
         def __del__(self):
             self.state.open = False
 
-    monkeypatch.setattr(summary.genai, "Client", Client)
+    monkeypatch.setattr(genai, "Client", Client)
     assert summary.watch(VIDEO) == "ok"
 
 
